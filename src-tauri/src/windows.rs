@@ -97,6 +97,58 @@ pub fn open_main_window(app: &AppHandle, server: &str, lang: &str) -> Result<(),
     Ok(())
 }
 
+/// Что делать, если сервер не загрузился.
+///
+/// Без этого окно показывает голое «Could not connect to localhost: Connection
+/// refused» — и это тупик: в приложении нет адресной строки, а `Ctrl+R`
+/// перезагружает ту же самую ошибку. Пользователь не может ни исправить
+/// адрес, ни вернуться к настройке.
+///
+/// Поэтому при ошибке загрузки открываем **локальный** экран настройки: он
+/// всегда доступен, показывает причину и текущий адрес, и из него можно
+/// исправить порт и переподключиться.
+pub fn attach_load_failure_handler(window: &WebviewWindow, app: &AppHandle) {
+    use webkit2gtk::WebViewExt;
+
+    let app_handle = app.clone();
+
+    let _ = window.with_webview(move |webview| {
+        let view = webview.inner();
+        view.connect_load_failed(move |_, _event, uri, error| {
+            // Ошибки отмены (пользователь ушёл со страницы) — не наш случай.
+            let message = error.message().to_string();
+            if message.contains("cancelled") || message.contains("Cancelled") {
+                return false;
+            }
+
+            log::warn!("страница не загрузилась: {uri} — {message}");
+
+            // Запоминаем причину, чтобы экран настройки её показал.
+            if let Some(state) = app_handle.try_state::<AppState>() {
+                *state.startup_error.lock().expect("poisoned") =
+                    Some(format!("{uri} — {message}"));
+            }
+
+            let app_for_task = app_handle.clone();
+            let _ = app_handle.run_on_main_thread(move || {
+                if let Err(error) = open_setup_window(&app_for_task) {
+                    log::error!("не удалось открыть экран настройки: {error}");
+                    return;
+                }
+                // Главное окно с ошибкой больше не нужно: оставлять его
+                // рядом — значит показывать пользователю два окна, одно из
+                // которых заведомо бесполезно. Ищем по имени: колбэк `Fn`
+                // вызывается многократно, поэтому захваченное значение
+                // перемещать (`move`) нельзя.
+                if let Some(main) = app_for_task.get_webview_window(MAIN_WINDOW) {
+                    main.hide().ok();
+                }
+            });
+            false
+        });
+    });
+}
+
 /// Всё, что нужно живому WebView: закрытие в трей, обход самоподписанного
 /// сертификата и включение медиастека.
 fn platform_hooks(app: &AppHandle, window: &WebviewWindow, server: &str) {
@@ -104,6 +156,8 @@ fn platform_hooks(app: &AppHandle, window: &WebviewWindow, server: &str) {
     crate::platform::install_self_signed_tls_policy(window, server);
     // Голос/камера/шаринг: WebKitGTK по умолчанию не включает WebRTC.
     crate::platform::install_media_settings(window);
+    // Не смогли загрузить сервер — покажем настройку, а не мёртвое окно.
+    attach_load_failure_handler(window, app);
 }
 
 /// Положить в cookie-хранилище WebView `botyaratalk_lang=<lang>`.

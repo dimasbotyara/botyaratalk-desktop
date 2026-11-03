@@ -113,6 +113,44 @@ sudo dpkg -i botyaratalk_0.1.0_amd64.deb
 > The first `cargo tauri dev` on a slow machine can take 5–10 minutes: the whole
 > Tauri stack is compiled. Later builds take seconds.
 
+### Ports: why 5000, and what if yours is different
+
+The client cannot guess which port your server listens on — the port comes from
+the address. Omit it and **5000** is used (`DEFAULT_PORT` in `config.rs`). It is
+exactly the rule a browser applies to `https://`.
+
+| You type | The client connects to |
+|---|---|
+| `192.168.1.42` | `https://192.168.1.42:5000` |
+| `192.168.1.42:14098` | `https://192.168.1.42:14098` |
+| `http://localhost:14098` | `http://localhost:14098` |
+
+Moved the server to another port (say `14098`)? Just include it in the address.
+To make that obvious, a failed check now reports the port it actually probed.
+
+![Port omitted — 5000 was probed](docs/screenshots/setup-port-mismatch.png)
+
+With the right port it is found immediately:
+
+![Custom port 14098](docs/screenshots/setup-port-custom.png)
+
+> **Want a different default port?** Do not touch the sources — set it in
+> `config.json` (`~/.config/chat.botyaratalk.desktop/config.json`):
+>
+> ```json
+> { "server": "https://localhost", "default_port": 14098 }
+> ```
+>
+> Addresses without a port (`192.168.1.42`, `localhost`) will then use 14098.
+> No rebuild required.
+>
+> ⚠️ **Easy trap:** if `server` already contains an explicit port
+> (`https://localhost:5000`), it wins — an explicit port always beats the
+> default. So you cannot get stuck: the client **migrates** the old default
+> port to the new one on startup (`https://localhost:5000` →
+> `https://localhost:14098`, logged as `порт по умолчанию изменился`).
+> Deliberately chosen ports (`:9000`) are left alone.
+
 ### What happens on first launch
 
 1. Rust finds no `config.json` → opens the **local** setup screen.
@@ -141,12 +179,20 @@ sudo dpkg -i botyaratalk_0.1.0_amd64.deb
   "allow_invalid_certificates": true,
   "shortcut": "Ctrl+Shift+M",
   "close_to_tray": true,
+  "default_port": 5000,
   "lang": "ru",
   "disable_dmabuf_renderer": true,
   "saved_at": 1730612345
 }
 ```
 
+* `default_port` — the port appended to addresses that omit one. Defaults to
+  **5000**. Change it here if your server lives elsewhere — no rebuild needed.
+* The default port is **5000**. If you moved the server to another port (say
+  `14098`), **put it in the address explicitly**: `192.168.1.42:14098`. Without a
+  port the client uses 5000 — the same rule a browser applies to `https://`.
+  On failure the setup screen prints which port it actually probed:
+  “Checked port 5000”.
 * `shortcut` — any Tauri accelerator (`Ctrl+Shift+M`, `Alt+Space`, `CmdOrCtrl+Shift+J`).
 * `lang` — `ru` or `en`. The value is written into the `botyaratalk_lang`
   cookie when the WebView opens, so the server serves the page already
@@ -462,6 +508,7 @@ iconutil -c icns icon.iconset -o src-tauri/icons/icon.icns
 | Microphone/camera do not start | the server is served over `http://` instead of `https://`. `getUserMedia` needs a Secure Context. |
 | Screen sharing fails while the camera works | no `xdg-desktop-portal-*` package, or PipeWire is not running |
 | “The server does not respond (100 % packet loss)” | server not running, wrong port or a firewall. The setup screen names the cause: DNS / closed port / timeout. |
+| “Server found, but the port is closed” although the server runs | you changed the port on the server but not in the address — the client probes 5000. Look at the “Checked port N” line and add the port: `192.168.1.42:14098`. |
 | “Test” fails but “Connect” works | a host name that resolves to both IPv6 and IPv4 (`localhost`, `nas.local`) while the server listens on IPv4 only. The client tries **every** resolved address, so this no longer happens; if you see it, you are on an older build. |
 | Messenger opened in the wrong language | the language is chosen in setup and travels in the `botyaratalk_lang` cookie; change it there or in the messenger's own switch |
 | Hotkey does nothing | the combination is taken (see the `hotkey/error` event) or you are not in a voice channel |

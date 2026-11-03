@@ -43,6 +43,13 @@ pub struct AppConfig {
     /// Сворачивать в трей вместо выхода при закрытии окна.
     #[serde(default = "default_true")]
     pub close_to_tray: bool,
+    /// Порт, который подставляется, если в адресе его нет.
+    ///
+    /// Публичный, чтобы его можно было поменять **без перекомпиляции**: у
+    /// пользователя может быть сервер на `14098`, и лезть в исходники ради
+    /// этого — неправильно. `DEFAULT_PORT` остаётся значением по умолчанию.
+    #[serde(default = "default_port", skip_serializing_if = "Option::is_none")]
+    pub default_port: Option<u16>,
     /// Язык интерфейса, выбранный на экране настройки: `ru` или `en`.
     /// Прокидывается в WebView cookie `botyaratalk_lang`, поэтому сервер
     /// отдаёт страницу уже на нужном языке (см. `app/i18n.py` в вебе).
@@ -66,6 +73,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_port() -> Option<u16> {
+    Some(DEFAULT_PORT)
+}
+
 fn default_shortcut() -> String {
     "Ctrl+Shift+M".to_string()
 }
@@ -87,9 +98,21 @@ impl AppConfig {
             allow_invalid_certificates: true,
             shortcut: default_shortcut(),
             close_to_tray: true,
+            default_port: Some(DEFAULT_PORT),
             lang: default_lang(),
             disable_dmabuf_renderer: true,
             saved_at: now_unix(),
+        }
+    }
+
+    /// Порт для адресов без порта: из конфига, иначе `DEFAULT_PORT`.
+    ///
+    /// `0` — заведомо неверный порт, поэтому считаем это опечаткой и
+    /// возвращаемся к стандартному значению.
+    pub fn port(&self) -> u16 {
+        match self.default_port {
+            Some(port) if port > 0 => port,
+            _ => DEFAULT_PORT,
         }
     }
 
@@ -183,7 +206,23 @@ impl ConfigStore {
         };
 
         match serde_json::from_str::<AppConfig>(&raw) {
-            Ok(config) if !config.server.trim().is_empty() => Ok(Some(config)),
+            Ok(mut config) if !config.server.trim().is_empty() => {
+                // Если порт в адресе — это прежний порт по умолчанию, а
+                // `default_port` уже другой, адрес надо переписать.
+                //
+                // Иначе получается ловушка: пользователь поменял порт на
+                // сервере на 14098, поставил `default_port: 14098`, а
+                // приложение продолжает ходить на 5000 — потому что в
+                // `server` этот порт вписан явно и «новый дефолт» его не
+                // перебивает. Ровно на это наступили.
+                if let Some(migrated) = migrate_default_port(&config) {
+                    log::info!("конфиг: порт по умолчанию изменился, адрес {server_before} → {migrated}", server_before = config.server);
+                    config.server = migrated;
+                    // Сохраняем сразу: иначе миграция будет повторяться.
+                    let _ = self.save(&config);
+                }
+                Ok(Some(config))
+            }
             Ok(_) => Ok(None),
             Err(err) => {
                 // Битый файл не должен блокировать запуск: переименовываем в
@@ -211,6 +250,37 @@ impl ConfigStore {
     }
 }
 
+/// Переписать `server`, если в нём зашит старый порт по умолчанию.
+///
+/// Условие срабатывания — оба пункта:
+///   1. в `server` порт указан **явно**;
+///   2. этот порт совпадает с [`DEFAULT_PORT`] (значением из сборки), а
+///      `default_port` из конфига уже другое.
+///
+/// Так «мой сервер на 14098» действительно переносит адрес, но адрес,
+/// который пользователь написал руками (`https://host:9000`), остаётся
+/// неприкосновенным.
+fn migrate_default_port(config: &AppConfig) -> Option<String> {
+    let wanted = config.port();
+    if wanted == DEFAULT_PORT {
+        return None;
+    }
+
+    let url = url::Url::parse(&config.server).ok()?;
+    let explicit = url.port()?; // порт не указан — подставится новый сам
+    if explicit != DEFAULT_PORT {
+        return None; // человек указал свой порт осознанно
+    }
+
+    let host = url.host_str()?;
+    let host_part = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.to_string()
+    };
+    Some(format!("{}://{}:{}", url.scheme(), host_part, wanted))
+}
+
 /// Разбор того, что пользователь ввёл в поле «адрес сервера».
 ///
 /// Принимаем максимально широкий набор форм, потому что вводить это будут
@@ -225,6 +295,11 @@ impl ConfigStore {
 /// | `https://host/`           | `https://host:5000` (путь режем) |
 /// | `пример.рф`               | ошибка: только ASCII-хосты    |
 pub fn normalize_server(input: &str) -> Result<String, AppError> {
+    normalize_server_with_port(input, DEFAULT_PORT)
+}
+
+/// То же, но с настраиваемым портом по умолчанию (см. `AppConfig::port`).
+pub fn normalize_server_with_port(input: &str, default_port: u16) -> Result<String, AppError> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
         return Err(AppError::InvalidAddress("пустой адрес".into()));
@@ -267,7 +342,7 @@ pub fn normalize_server(input: &str) -> Result<String, AppError> {
         return Err(AppError::InvalidAddress(trimmed.to_string()));
     }
 
-    let port = parsed.port().unwrap_or(DEFAULT_PORT);
+    let port = parsed.port().unwrap_or(default_port);
     let host_part = if host.contains(':') && !host.starts_with('[') {
         // IPv6 без скобок из Url::host_str() не приходит, но подстрахуемся.
         format!("[{host}]")
@@ -406,5 +481,111 @@ mod tests {
         )
         .unwrap();
         assert!(!config.disable_dmabuf_renderer);
+    }
+
+    // ------------------------------------------------ порт по умолчанию ≠ 5000
+
+    #[test]
+    fn explicit_custom_port_is_kept() {
+        // Пользователь поменял порт на сервере — вводит его явно.
+        assert_eq!(normalize_server("192.168.1.42:14098").unwrap(), "https://192.168.1.42:14098");
+        assert_eq!(normalize_server("http://localhost:14098").unwrap(), "http://localhost:14098");
+        assert_eq!(normalize_server("https://nas.local:14098/").unwrap(), "https://nas.local:14098");
+    }
+
+    #[test]
+    fn bare_host_gets_default_port() {
+        // Вот это и есть подвох: без порта подставляется константа.
+        assert_eq!(normalize_server("192.168.1.42").unwrap(), "https://192.168.1.42:5000");
+        assert_eq!(normalize_server("nas.local").unwrap(), "https://nas.local:5000");
+    }
+
+    // ------------------------------------------------ порт из конфига
+
+    #[test]
+    fn config_port_overrides_default() {
+        // Пользователь поменял порт на сервере — и не хочет пересобирать.
+        let config: AppConfig = serde_json::from_str(
+            r#"{"server":"https://192.168.1.42:14098","default_port":14098}"#,
+        )
+        .unwrap();
+        assert_eq!(config.port(), 14098);
+        assert_eq!(
+            normalize_server_with_port("192.168.1.42", config.port()).unwrap(),
+            "https://192.168.1.42:14098"
+        );
+    }
+
+    #[test]
+    fn missing_port_field_falls_back_to_constant() {
+        let config: AppConfig =
+            serde_json::from_str(r#"{"server":"https://192.168.1.42"}"#).unwrap();
+        assert_eq!(config.port(), DEFAULT_PORT);
+    }
+
+    #[test]
+    fn zero_port_is_treated_as_typo() {
+        // 0 — заведомо неверный порт: не даём приложению уйти в никуда.
+        let config: AppConfig =
+            serde_json::from_str(r#"{"server":"https://h","default_port":0}"#).unwrap();
+        assert_eq!(config.port(), DEFAULT_PORT);
+    }
+
+    #[test]
+    fn explicit_port_in_address_wins_over_config() {
+        let config: AppConfig =
+            serde_json::from_str(r#"{"server":"https://h:9000","default_port":14098}"#).unwrap();
+        assert_eq!(
+            normalize_server_with_port("h:9000", config.port()).unwrap(),
+            "https://h:9000"
+        );
+    }
+
+    #[test]
+    fn migrates_old_default_port_to_new_one() {
+        // Ровно случай пользователя: сервер переехал на 14098, адрес в
+        // конфиге остался с прежним дефолтом.
+        let config: AppConfig = serde_json::from_str(
+            r#"{"server":"https://localhost:5000","default_port":14098}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            migrate_default_port(&config).as_deref(),
+            Some("https://localhost:14098")
+        );
+    }
+
+    #[test]
+    fn does_not_touch_explicitly_chosen_port() {
+        let config: AppConfig = serde_json::from_str(
+            r#"{"server":"https://nas.local:9000","default_port":14098}"#,
+        )
+        .unwrap();
+        assert_eq!(migrate_default_port(&config), None);
+    }
+
+    #[test]
+    fn does_not_migrate_when_port_absent_or_equal() {
+        // Порта нет — подставится новый при нормализации.
+        let a: AppConfig =
+            serde_json::from_str(r#"{"server":"https://localhost","default_port":14098}"#).unwrap();
+        assert_eq!(migrate_default_port(&a), None);
+
+        // Дефолт не меняли — переносить нечего.
+        let b: AppConfig =
+            serde_json::from_str(r#"{"server":"https://localhost:5000"}"#).unwrap();
+        assert_eq!(migrate_default_port(&b), None);
+    }
+
+    #[test]
+    fn migration_keeps_host_and_scheme() {
+        let config: AppConfig = serde_json::from_str(
+            r#"{"server":"http://192.168.1.42:5000","default_port":14098}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            migrate_default_port(&config).as_deref(),
+            Some("http://192.168.1.42:14098")
+        );
     }
 }

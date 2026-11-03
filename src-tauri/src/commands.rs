@@ -20,7 +20,8 @@ use tauri_plugin_notification::NotificationExt;
 use url::Url;
 
 use crate::config::{
-    default_lang, normalize_lang, normalize_server, now_unix, AppConfig, DEFAULT_PORT,
+    default_lang, normalize_lang, normalize_server, normalize_server_with_port, now_unix,
+    AppConfig, DEFAULT_PORT,
 };
 use crate::error::AppError;
 use crate::state::AppState;
@@ -246,11 +247,15 @@ pub struct SetupState {
     pub startup_error: Option<String>,
     pub platform: &'static str,
     pub version: &'static str,
+    /// Порт, который подставляется к адресам без порта (из конфига).
+    pub default_port: u16,
 }
 
 #[tauri::command]
 pub fn setup_state(state: State<'_, AppState>) -> Result<SetupState, AppError> {
     let config = state.config();
+    // Считаем до `config.map(...)` ниже: после перемещения значение недоступно.
+    let default_port = config.as_ref().map(|c| c.port()).unwrap_or(DEFAULT_PORT);
     Ok(SetupState {
         server: config.as_ref().map(|c| c.server.clone()),
         allow_invalid_certificates: config
@@ -268,6 +273,7 @@ pub fn setup_state(state: State<'_, AppState>) -> Result<SetupState, AppError> {
         startup_error: state.take_startup_error(),
         platform: std::env::consts::OS,
         version: env!("CARGO_PKG_VERSION"),
+        default_port,
     })
 }
 
@@ -383,6 +389,12 @@ pub struct SetupTest {
     pub invalid_certificate: bool,
     /// Готовая машинная причина для UI: dns | refused | timeout | tls | http | ok
     pub reason: &'static str,
+    /// Порт, который реально проверяли (после подстановки по умолчанию).
+    ///
+    /// UI показывает его в ошибке: самая частая причина «сервер не найден» —
+    /// на сервере поменяли порт, а в адресе он не указан, и клиент честно
+    /// стучится в 5000.
+    pub port: u16,
 }
 
 /// Проверить адрес до сохранения: в течение 5 секунд повторяем TCP+TLS+`GET /`.
@@ -392,8 +404,15 @@ pub struct SetupTest {
 /// работает», а стабильный ответ. Возвращаем статистику по попыткам, из неё
 /// UI строит понятное сообщение (вплоть до «100 % потерь»).
 #[tauri::command]
-pub async fn setup_test(server: String) -> Result<SetupTest, AppError> {
-    let normalized = normalize_server(&server)?;
+pub async fn setup_test(
+    state: State<'_, AppState>,
+    server: String,
+) -> Result<SetupTest, AppError> {
+    // Порт «по умолчанию» берём из конфига: пользователь мог поменять его
+    // на сервере (например на 14098) и указать в `default_port`, не трогая
+    // исходники и не пересобирая приложение.
+    let default_port = state.config().map(|c| c.port()).unwrap_or(DEFAULT_PORT);
+    let normalized = normalize_server_with_port(&server, default_port)?;
     tauri::async_runtime::spawn_blocking(move || ping_server(&normalized))
         .await
         .map_err(|e| AppError::System(format!("проба не завершилась: {e}")))?
@@ -472,6 +491,7 @@ fn probe_server(server: &str) -> Result<SetupTest, AppError> {
         detail,
         invalid_certificate: false,
         reason,
+        port,
     };
 
     let addrs: Vec<_> = match (host.as_str(), port).to_socket_addrs() {
@@ -513,6 +533,7 @@ fn probe_server(server: &str) -> Result<SetupTest, AppError> {
             detail,
             invalid_certificate: false,
             reason: if status.is_some() { "ok" } else { "http" },
+            port,
         });
     }
 
@@ -550,6 +571,7 @@ fn probe_server(server: &str) -> Result<SetupTest, AppError> {
                         detail: format!("{detail} (самоподписанный/невалидный сертификат)"),
                         invalid_certificate: true,
                         reason: if status.is_some() { "ok" } else { "http" },
+                        port,
                     })
                 }
                 Err(e) => Ok(failure(
@@ -572,6 +594,7 @@ fn probe_server(server: &str) -> Result<SetupTest, AppError> {
         detail,
         invalid_certificate: false,
         reason: if status.is_some() { "ok" } else { "http" },
+        port,
     })
 }
 

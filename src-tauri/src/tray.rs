@@ -32,7 +32,15 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, MENU_OPEN, "Открыть botyaratalk", true, None::<&str>)?;
     let mic = MenuItem::with_id(app, MENU_MIC, "Микрофон: выключен", false, None::<&str>)?;
     let ptt = MenuItem::with_id(app, MENU_PTT, "Режим Push-to-Talk", true, None::<&str>)?;
-    let server = MenuItem::with_id(app, MENU_SERVER, "Сменить сервер…", true, None::<&str>)?;
+    // «Настройка подключения» — сюда попадают и когда надо сменить сервер,
+    // и когда окно с сервером не открылось (см. `attach_load_failure_handler`).
+    let server = MenuItem::with_id(
+        app,
+        MENU_SERVER,
+        "Настройка подключения…",
+        true,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, MENU_QUIT, "Выход", true, None::<&str>)?;
     let sep_a = PredefinedMenuItem::separator(app)?;
     let sep_b = PredefinedMenuItem::separator(app)?;

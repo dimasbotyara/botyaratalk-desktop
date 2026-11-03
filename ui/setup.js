@@ -33,7 +33,7 @@ const STRINGS = {
       'Разрешать самоподписанный сертификат. Нужно почти всегда: локальный сервер ' +
       'работает по HTTPS с сертификатом, который он выдал сам — без этого WebView ' +
       'не покажет страницу, а микрофон и камера не получат доступ.',
-    'hint.scheme': 'Можно без схемы и порта — подставим <code>https://</code> и <code>:5000</code>.',
+    'hint.scheme': 'Можно без схемы и порта — подставим <code>https://</code> и <code>:{port}</code>.',
     'btn.test': 'Проверить',
     'btn.testing': 'Проверяю…',
     'btn.connect': 'Подключиться',
@@ -42,7 +42,7 @@ const STRINGS = {
     'btn.retrying': 'Пробую снова…',
     'btn.change': 'Другой сервер',
     'tips.summary': 'Не подключается?',
-    'tips.1': 'Сервер должен быть запущен командой <code>python run.py</code> и слушать порт 5000.',
+    'tips.1': 'Сервер должен быть запущен командой <code>python run.py</code> и слушать порт {port}.',
     'tips.2': 'Проверьте, что компьютер и сервер в одной сети и адрес из вывода консоли.',
     'tips.3': 'Брандмауэр может блокировать порт — разрешите входящие для Python.',
     'tips.4': 'Если адрес меняется, его можно поменять из трея: «Сменить сервер…».',
@@ -77,12 +77,13 @@ const STRINGS = {
     'err.tls': 'Соединение установлено, но TLS-рукопожатие не прошло',
     'err.http': 'Сервер ответил, но не отдал страницу мессенджера',
     'err.100': 'Сервер не отвечает (100 % потерь)',
+    'st.checkedPort': 'Проверяли порт {port}',
     'err.hint.dns':
       'Проверьте адрес: он должен быть IP (например 192.168.1.42) или имя из сети, а не внешний сайт.',
     'err.hint.refused':
       'Запустите сервер командой python run.py и убедитесь, что он слушает именно этот порт.',
     'err.hint.timeout':
-      'Компьютер и сервер должны быть в одной сети. Брандмауэр часто блокирует 5000 — разрешите входящие.',
+      'Если меняли порт на сервере, укажите его в адресе явно: 192.168.1.42:{port}. Без порта подставляется {port}. Брандмауэр тоже может блокировать порт.',
     'err.hint.tls':
       'Включите «Разрешать самоподписанный сертификат» или перезапустите сервер — он выдаст новый сертификат.',
     'err.hint.http':
@@ -104,7 +105,7 @@ const STRINGS = {
       'Allow a self-signed certificate. You almost always need this: the local server ' +
       'runs over HTTPS with a certificate it issued itself — without it the WebView ' +
       'will not show the page and the microphone and camera stay locked.',
-    'hint.scheme': 'Scheme and port are optional — we add <code>https://</code> and <code>:5000</code>.',
+    'hint.scheme': 'Scheme and port are optional — we add <code>https://</code> and <code>:{port}</code>.',
     'btn.test': 'Test',
     'btn.testing': 'Testing…',
     'btn.connect': 'Connect',
@@ -113,7 +114,7 @@ const STRINGS = {
     'btn.retrying': 'Retrying…',
     'btn.change': 'Another server',
     'tips.summary': 'Cannot connect?',
-    'tips.1': 'The server must be running (<code>python run.py</code>) and listening on port 5000.',
+    'tips.1': 'The server must be running (<code>python run.py</code>) and listening on port {port}.',
     'tips.2': 'Make sure the computer and the server are on the same network and check the address in its console.',
     'tips.3': 'A firewall may block the port — allow incoming connections for Python.',
     'tips.4': 'You can change the address later from the tray: “Change server…”.',
@@ -148,9 +149,10 @@ const STRINGS = {
     'err.tls': 'Connection established, but the TLS handshake failed',
     'err.http': 'The server answered but did not serve the messenger page',
     'err.100': 'The server does not respond (100 % packet loss)',
+    'st.checkedPort': 'Checked port {port}',
     'err.hint.dns': 'Check the address: it should be a LAN IP (e.g. 192.168.1.42) or host name, not an external site.',
     'err.hint.refused': 'Start the server with python run.py and make sure it listens on this exact port.',
-    'err.hint.timeout': 'The computer and the server must share a network. Firewalls often block port 5000.',
+    'err.hint.timeout': 'If you changed the server port, put it in the address explicitly: 192.168.1.42:{port}. Without a port we use {port}. A firewall may block it too.',
     'err.hint.tls': 'Enable “Allow a self-signed certificate”, or restart the server so it issues a new one.',
     'err.hint.http': 'Something else seems to answer on this address. Check the port and the address in the server console.',
   },
@@ -160,6 +162,9 @@ const STRINGS = {
 let lang = 'ru';
 
 function t(key, params = {}) {
+  // Подставляем порт по умолчанию во все строки, где есть `{port}`:
+  // «подставим :14098» должно совпадать с тем, что реально сделает Rust.
+  params = { port: state.defaultPort || FALLBACK_PORT, ...params };
   const table = STRINGS[lang] || STRINGS.ru;
   const template = table[key] ?? STRINGS.ru[key] ?? key;
   return template.replace(/\{(\w+)\}/g, (match, name) =>
@@ -223,6 +228,10 @@ const el = {
 const state = {
   busy: false,
   mode: null, // 'test' | 'connect' | 'retry'
+  /** Последний адрес, по которому запускали проверку. */
+  lastAddress: '',
+  /** Порт по умолчанию из конфига (`default_port` в config.json). */
+  defaultPort: null,
   serverValid: false,
   hasSavedServer: false,
   /** Последний статус в виде {tone, text, meta} — чтобы переводить его при смене языка. */
@@ -351,7 +360,7 @@ function previewNormalize(raw) {
     const withScheme = trimmed.includes('://') ? trimmed : `https://${trimmed}`;
     const url = new URL(withScheme);
     if (!['http:', 'https:'].includes(url.protocol)) return null;
-    const port = url.port || '5000';
+    const port = url.port || String(state.defaultPort || FALLBACK_PORT);
     return `${url.protocol}//${url.hostname}:${port}`;
   } catch {
     return null;
@@ -366,6 +375,11 @@ async function boot() {
     const info = await invoke('setup_state');
     el.version.textContent = info.version || '—';
     el.configPath.textContent = info.config_path ? `конфиг: ${info.config_path}` : '';
+    if (info.default_port) {
+      state.defaultPort = info.default_port;
+      // Плейсхолдер показывает реальный порт, а не выдуманный пример.
+      el.server.placeholder = `192.168.1.42:${state.defaultPort}`;
+    }
 
     // Язык берём из конфига (его выбрали в прошлый раз), иначе — русский.
     applyLang(info.lang || 'ru', { persist: false });
@@ -446,6 +460,7 @@ async function check({ silent = false } = {}) {
     updatePing(progress, 1 + Math.floor(elapsed / 1200));
   }, 100);
 
+  state.lastAddress = raw;
   try {
     const result = await invoke('setup_test', { server: raw });
     clearInterval(timer);
@@ -484,6 +499,22 @@ async function check({ silent = false } = {}) {
   }
 }
 
+/**
+ * Порт из введённого адреса — или порт по умолчанию, который подставит Rust.
+ *
+ * Держим здесь ту же константу, что и `DEFAULT_PORT` в `config.rs`: если
+ * поменяете дефолт там, поменяйте и здесь.
+ */
+// Порт, который Rust подставит, если его нет в адресе. Настоящее значение
+// приходит из `setup_state` (`default_port`) — здесь только запасной вариант
+// на случай, если поле не пришло (старая версия ядра).
+const FALLBACK_PORT = 5000;
+
+function portOf(address) {
+  const match = String(address || '').match(/:(\d{2,5})\b/);
+  return match ? match[1] : state.defaultPort || FALLBACK_PORT;
+}
+
 /** Внятная ошибка вместо «не отвечает»: причина + что делать. */
 function reportFailure(result) {
   const reason = result.reason || 'timeout';
@@ -513,7 +544,13 @@ function reportFailure(result) {
   const hintKey = `err.hint.${reason}`;
   const hint = hintKey in STRINGS[lang] || hintKey in STRINGS.ru ? hintKey : 'err.hint.timeout';
 
-  setStatus('error', { key: titleKey }, { parts: [lossPart, { key: hint }] });
+  // Порт, который реально проверялся, — самое частое место споткнуться:
+  // на сервере поменяли порт, а в адресе он не указан, и клиент честно
+  // стучится в 5000. Показываем его явно, чтобы это было видно сразу.
+  const checkedPort = result.port || portOf(state.lastAddress);
+  const portPart = checkedPort ? { key: 'st.checkedPort', params: { port: checkedPort } } : null;
+
+  setStatus('error', { key: titleKey }, { parts: [lossPart, portPart, { key: hint }].filter(Boolean) });
   setStep(el.stepCheck, false);
   showRecovery(true);
 }
