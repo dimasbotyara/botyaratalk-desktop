@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "botyaratalk",
+  "version": "0.1.0",
+  "identifier": "chat.botyaratalk.desktop",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null,
+      "capabilities": ["local-setup"]
+    },
+    "withGlobalTauri": false
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "resources": {
+      "icons/tray/mic-on.png": "icons/tray/mic-on.png",
+      "icons/tray/mic-off.png": "icons/tray/mic-off.png"
+    },
+    "category": "SocialNetworking",
+    "shortDescription": "LAN messenger client",
+    "longDescription": "Desktop shell for the botyaratalk LAN messenger: remote web UI, global push-to-talk hotkey and a microphone indicator in the system tray.",
+    "linux": {
+      "deb": {
+        "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0"]
+      }
+    }
+  }
+}

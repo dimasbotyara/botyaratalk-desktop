@@ -1,0 +1,1328 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="catppuccin-mocha" data-lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <!--
+    Локальный экран живёт в бандле приложения (tauri://localhost), поэтому
+    CSP можно держать строгим: только свои файлы, никаких внешних загрузок.
+  -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  <title>botyaratalk — подключение к серверу</title>
+  <style>
+/*
+ * Экран первичной настройки. Стили намеренно автономны (без CSS веб-версии):
+ * это единственная локальная страница, она должна работать даже если сервер
+ * недоступен. Палитра — Catppuccin Mocha, как тема по умолчанию в вебе.
+ */
+
+:root {
+  color-scheme: dark;
+  --base: #1e1e2e;
+  --mantle: #181825;
+  --crust: #11111b;
+  --surface0: #313244;
+  --surface1: #45475a;
+  --surface2: #585b70;
+  --text: #cdd6f4;
+  --subtext: #a6adc8;
+  --mauve: #cba6f7;
+  --blue: #89b4fa;
+  --green: #a6e3a1;
+  --yellow: #f9e2af;
+  --red: #f38ba8;
+  --radius: 14px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background:
+    radial-gradient(1200px 600px at 15% -10%, rgba(203, 166, 247, 0.18), transparent 60%),
+    radial-gradient(900px 500px at 110% 20%, rgba(137, 180, 250, 0.12), transparent 55%),
+    var(--base);
+  color: var(--text);
+  font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  user-select: none;
+}
+
+.shell {
+  width: min(880px, 100%);
+  background: color-mix(in srgb, var(--mantle) 92%, transparent);
+  border: 1px solid var(--surface0);
+  border-radius: 20px;
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 260px 1fr;
+}
+
+/* ------------------------------------------------------------- левая часть */
+
+.aside {
+  background: linear-gradient(160deg, var(--crust), var(--mantle));
+  border-right: 1px solid var(--surface0);
+  padding: 28px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand img {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  image-rendering: auto;
+}
+
+.brand h1 {
+  font-size: 17px;
+  margin: 0;
+  letter-spacing: 0.2px;
+}
+
+.brand small {
+  display: block;
+  color: var(--subtext);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.steps {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+  color: var(--subtext);
+  font-size: 13px;
+}
+
+.steps li {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 10px;
+  align-items: start;
+}
+
+.steps b {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--surface0);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.steps li[data-done='true'] b {
+  background: var(--green);
+  color: var(--crust);
+}
+
+.aside footer {
+  margin-top: auto;
+  font-size: 11.5px;
+  color: var(--surface2);
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+/* ------------------------------------------------------------ правая часть */
+
+main {
+  padding: 30px 32px 26px;
+}
+
+h2 {
+  margin: 0 0 4px;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.lead {
+  margin: 0 0 22px;
+  color: var(--subtext);
+  font-size: 13.5px;
+}
+
+label.field {
+  display: block;
+  margin-bottom: 16px;
+}
+
+label.field > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--subtext);
+  margin-bottom: 7px;
+  letter-spacing: 0.2px;
+  text-transform: uppercase;
+}
+
+.input-row {
+  display: flex;
+  gap: 10px;
+}
+
+input[type='text'] {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface0);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  padding: 12px 14px;
+  outline: none;
+  transition: border-color 0.15s, background 0.15s;
+  user-select: text;
+}
+
+input[type='text']::placeholder {
+  color: var(--surface2);
+}
+
+input[type='text']:focus {
+  border-color: var(--mauve);
+  background: color-mix(in srgb, var(--surface0) 70%, var(--mauve) 8%);
+}
+
+input[type='text'][aria-invalid='true'] {
+  border-color: var(--red);
+}
+
+button {
+  font: inherit;
+  border: 0;
+  border-radius: 10px;
+  padding: 12px 18px;
+  cursor: pointer;
+  transition: transform 0.06s, filter 0.15s, background 0.15s;
+  white-space: nowrap;
+}
+
+button:active {
+  transform: translateY(1px);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.btn-primary {
+  width: 100%;
+  background: linear-gradient(180deg, #d3b4f9, var(--mauve));
+  color: #1e1e2e;
+  font-weight: 650;
+  letter-spacing: 0.2px;
+}
+
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.btn-ghost {
+  background: var(--surface0);
+  color: var(--text);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--surface1);
+}
+
+.checkbox {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 4px 0 18px;
+  color: var(--subtext);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.checkbox input {
+  margin: 2px 0 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--mauve);
+}
+
+.hint {
+  font-size: 12px;
+  color: var(--surface2);
+  margin: -6px 0 18px;
+}
+
+.hint code {
+  background: var(--surface0);
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-size: 11.5px;
+  color: var(--subtext);
+  user-select: text;
+}
+
+/* ------------------------------------------------------------ статусы */
+
+.status {
+  display: none;
+  gap: 10px;
+  align-items: flex-start;
+  border-radius: 10px;
+  padding: 11px 14px;
+  font-size: 13px;
+  margin-bottom: 16px;
+  border: 1px solid transparent;
+  user-select: text;
+}
+
+.status[data-tone] {
+  display: flex;
+}
+
+.status[data-tone='info'] {
+  background: rgba(137, 180, 250, 0.1);
+  border-color: rgba(137, 180, 250, 0.35);
+  color: #bcd4fc;
+}
+
+.status[data-tone='ok'] {
+  background: rgba(166, 227, 161, 0.1);
+  border-color: rgba(166, 227, 161, 0.35);
+  color: #c7edc2;
+}
+
+.status[data-tone='warn'] {
+  background: rgba(249, 226, 175, 0.1);
+  border-color: rgba(249, 226, 175, 0.35);
+  color: #f6e7bd;
+}
+
+.status[data-tone='error'] {
+  background: rgba(243, 139, 168, 0.1);
+  border-color: rgba(243, 139, 168, 0.4);
+  color: #f7b8c9;
+}
+
+.status .dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-top: 6px;
+  background: currentColor;
+}
+
+.status .meta {
+  display: block;
+  color: color-mix(in srgb, currentColor 70%, transparent);
+  font-size: 11.5px;
+  margin-top: 2px;
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ------------------------------------------------------------ подсказки */
+
+details.tips {
+  margin-top: 18px;
+  border-top: 1px solid var(--surface0);
+  padding-top: 14px;
+  font-size: 12.5px;
+  color: var(--subtext);
+}
+
+details.tips summary {
+  cursor: pointer;
+  color: var(--blue);
+  outline: none;
+}
+
+details.tips ul {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+}
+
+@media (max-width: 720px) {
+  .shell {
+    grid-template-columns: 1fr;
+  }
+
+  .aside {
+    display: none;
+  }
+
+  main {
+    padding: 24px 20px;
+  }
+}
+
+/* Уважаем «уменьшить движение» */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ------------------------------------------------- переключатель языка */
+
+.lang {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  background: var(--surface0);
+  border-radius: 10px;
+  align-self: flex-start;
+}
+
+.lang-btn {
+  border: 0;
+  background: transparent;
+  color: var(--subtext);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  padding: 5px 12px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.lang-btn:hover {
+  color: var(--text);
+}
+
+.lang-btn[aria-pressed="true"] {
+  background: var(--mauve);
+  color: #1e1e2e;
+}
+
+/* ------------------------------------------------------ полоса пинга */
+
+.ping {
+  display: grid;
+  gap: 6px;
+  margin: -2px 0 16px;
+  animation: ping-in 0.18s ease-out;
+}
+
+.ping[hidden] {
+  display: none;
+}
+
+@keyframes ping-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to   { opacity: 1; transform: none; }
+}
+
+.ping-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface0);
+  overflow: hidden;
+}
+
+.ping-fill {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--blue), var(--mauve));
+  transition: width 0.12s linear;
+}
+
+.ping-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--surface2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --------------------------------------------- кнопки действий подряд */
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.actions .btn-primary,
+.actions .btn-ghost {
+  width: 100%;
+  margin: 0;
+}
+
+.actions [hidden] {
+  display: none;
+}
+
+/* Кнопка «Другой сервер» — менее заметная, чем повтор. */
+#change-server {
+  background: transparent;
+  border: 1px solid var(--surface1);
+  color: var(--subtext);
+}
+
+#change-server:hover:not(:disabled) {
+  background: var(--surface0);
+  color: var(--text);
+}
+
+/* Английский текст чуть длиннее — даём строке состояние не «прыгать». */
+html[data-lang="en"] .lead,
+html[data-lang="en"] .checkbox span {
+  letter-spacing: 0.005em;
+}
+
+</style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="aside">
+      <div class="brand">
+        <img src="data:image/png;base64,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" alt="" width="44" height="44">
+        <h1>botyaratalk<small data-i18n="brand.sub">desktop client</small></h1>
+      </div>
+
+      <!-- Переключатель языка: сразу меняет и этот экран, и язык мессенджера
+           (уходит в cookie botyaratalk_lang, её читает сервер). -->
+      <div class="lang" role="group" aria-label="Language / Язык">
+        <button type="button" class="lang-btn" data-lang="ru" aria-pressed="true">RU</button>
+        <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+      </div>
+
+      <ol class="steps">
+        <li id="step-server" data-done="false"><b>1</b><span data-i18n="step.1">Адрес сервера в вашей локальной сети</span></li>
+        <li id="step-check" data-done="false"><b>2</b><span data-i18n="step.2">Проверка соединения и сертификата</span></li>
+        <li id="step-ready" data-done="false"><b>3</b><span data-i18n="step.3">Вход в мессенджер и микрофон</span></li>
+      </ol>
+
+      <footer>
+        <div><span data-i18n="footer.version">Версия</span> <span id="version">…</span></div>
+        <div id="config-path"></div>
+      </footer>
+    </aside>
+
+    <main>
+      <h2 data-i18n="title">К какому серверу подключиться?</h2>
+      <p class="lead" data-i18n-html="lead">
+        Введите адрес, который botyaratalk напечатал при запуске
+        (например, <code>https://192.168.1.42:5000</code>).
+      </p>
+
+      <div class="status" id="status" role="status" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span>
+        <span>
+          <span id="status-text"></span>
+          <span class="meta" id="status-meta"></span>
+        </span>
+      </div>
+
+      <!-- Полоса прогона пинга: 5 секунд, 6 попыток. Показываем, что работа
+           идёт, а не «зависло». -->
+      <div class="ping" id="ping" hidden>
+        <div class="ping-track"><div class="ping-fill" id="ping-fill"></div></div>
+        <div class="ping-meta">
+          <span id="ping-attempts">0 / 0</span>
+          <span id="ping-rtt">—</span>
+        </div>
+      </div>
+
+      <form id="form" novalidate>
+        <label class="field">
+          <span data-i18n="field.server">Адрес сервера</span>
+          <div class="input-row">
+            <input
+              id="server"
+              name="server"
+              type="text"
+              inputmode="url"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="192.168.1.42:5000"
+              aria-describedby="server-hint"
+              required
+            >
+            <button type="button" class="btn-ghost" id="test" data-i18n="btn.test">Проверить</button>
+          </div>
+        </label>
+        <p class="hint" id="server-hint" data-i18n-html="hint.scheme">
+          Можно без схемы и порта — подставим <code>https://</code> и <code>:5000</code>.
+        </p>
+
+        <label class="checkbox">
+          <input type="checkbox" id="allow-invalid" checked>
+          <span data-i18n="field.cert">
+            Разрешать самоподписанный сертификат.
+            Нужно почти всегда: локальный сервер работает по HTTPS с сертификатом,
+            который он выдал сам — без этого WebView не покажет страницу,
+            а микрофон и камера не получат доступ.
+          </span>
+        </label>
+
+        <!-- Две кнопки на одном месте: «Подключиться» и «Попробовать снова».
+             Вторая появляется после ошибки — не надо перезапускать клиент. -->
+        <div class="actions">
+          <button type="submit" class="btn-primary" id="connect" data-i18n="btn.connect">Подключиться</button>
+          <button type="button" class="btn-primary" id="retry" data-i18n="btn.retry" hidden>Попробовать снова</button>
+          <button type="button" class="btn-ghost" id="change-server" data-i18n="btn.change" hidden>Другой сервер</button>
+        </div>
+      </form>
+
+      <details class="tips">
+        <summary data-i18n="tips.summary">Не подключается?</summary>
+        <ul id="tips-list">
+          <li data-i18n-html="tips.1">Сервер должен быть запущен командой <code>python run.py</code> и слушать порт 5000.</li>
+          <li data-i18n="tips.2">Проверьте, что компьютер и сервер в одной сети и адрес из вывода консоли.</li>
+          <li data-i18n="tips.3">Брандмауэр может блокировать порт — разрешите входящие для Python.</li>
+          <li data-i18n="tips.4">Если адрес меняется, его можно поменять из трея: «Сменить сервер…».</li>
+        </ul>
+      </details>
+    </main>
+  </div>
+
+  
+
+<script>
+// ------------------------------------------------------------------ демо
+// Это превью для просмотра без Tauri: подменяем мост заглушкой, чтобы
+// экран отрисовался и реагировал на клики. В самом приложении этот файл
+// не используется — там настоящий window.__TAURI_INTERNALS__.
+window.__TAURI_INTERNALS__ = {
+  invoke(command, args = {}) {
+    if (command === 'setup_state') {
+      return Promise.resolve({
+        server: null,
+        allow_invalid_certificates: true,
+        lang: 'ru',
+        shortcut: 'Ctrl+Shift+M',
+        config_path: '~/.config/chat.botyaratalk.desktop/config.json',
+        startup_error: null,
+        platform: 'linux',
+        version: '0.1.0',
+      });
+    }
+    if (command === 'setup_test') {
+      const good = /^(127\.0\.0\.1|localhost)/.test(args.server);
+      return new Promise((resolve) => setTimeout(() => resolve(good
+        ? { reachable: true, packet_loss: 0, attempts: 5, success: 5, status: 200,
+            latency_ms: 5000, average_ms: 3, detail: 'HTTP/1.1 200 OK',
+            invalid_certificate: false, reason: 'ok' }
+        : { reachable: false, packet_loss: 100, attempts: 3, success: 0, status: null,
+            latency_ms: 5000, average_ms: null,
+            detail: 'порт 5000 недоступен: Connection timed out',
+            invalid_certificate: false, reason: 'timeout' }), 5000));
+    }
+    if (command === 'setup_save' || command === 'server_retry') {
+      return Promise.resolve({ server: 'https://127.0.0.1:5000', lang: args.lang || 'ru', main_window_opened: true });
+    }
+    return Promise.resolve(null);
+  },
+};
+</script>
+<script type="module">
+/**
+ * Логика экрана настройки.
+ *
+ * Общается с Rust через `invoke()` (имена — ровно как у функций в Rust,
+ * Tauri сверяет их с ACL буквально, поэтому `setup_state`, а не `setup-state`):
+ *   setup_state  — что показать при открытии (прошлый адрес, язык, ошибки)
+ *   setup_test   — пинг сервера на 5 секунд
+ *   setup_save   — сохранить адрес и язык, открыть главное окно
+ *   server_retry — повторить попытку с уже сохранённым адресом
+ *
+ * Никаких зависимостей: страница должна грузиться мгновенно и работать,
+ * даже если основной сервер лежит.
+ */
+
+const tauri = window.__TAURI_INTERNALS__;
+
+// ---------------------------------------------------------------- переводы
+
+const STRINGS = {
+  ru: {
+    'brand.sub': 'desktop client',
+    'lang.label': 'Язык интерфейса',
+    'step.1': 'Адрес сервера в вашей локальной сети',
+    'step.2': 'Проверка соединения и сертификата',
+    'step.3': 'Вход в мессенджер и микрофон',
+    'footer.version': 'Версия',
+    title: 'К какому серверу подключиться?',
+    lead:
+      'Введите адрес, который botyaratalk напечатал при запуске ' +
+      '(например, <code>https://192.168.1.42:5000</code>).',
+    'field.server': 'Адрес сервера',
+    'field.cert':
+      'Разрешать самоподписанный сертификат. Нужно почти всегда: локальный сервер ' +
+      'работает по HTTPS с сертификатом, который он выдал сам — без этого WebView ' +
+      'не покажет страницу, а микрофон и камера не получат доступ.',
+    'hint.scheme': 'Можно без схемы и порта — подставим <code>https://</code> и <code>:5000</code>.',
+    'btn.test': 'Проверить',
+    'btn.testing': 'Проверяю…',
+    'btn.connect': 'Подключиться',
+    'btn.connecting': 'Подключаюсь…',
+    'btn.retry': 'Попробовать снова',
+    'btn.retrying': 'Пробую снова…',
+    'btn.change': 'Другой сервер',
+    'tips.summary': 'Не подключается?',
+    'tips.1': 'Сервер должен быть запущен командой <code>python run.py</code> и слушать порт 5000.',
+    'tips.2': 'Проверьте, что компьютер и сервер в одной сети и адрес из вывода консоли.',
+    'tips.3': 'Брандмауэр может блокировать порт — разрешите входящие для Python.',
+    'tips.4': 'Если адрес меняется, его можно поменять из трея: «Сменить сервер…».',
+
+    'st.prev': 'Сохранён предыдущий адрес — можно изменить или подключиться.',
+    'st.hint': 'Нажмите «Проверить» или «Подключиться».',
+    'st.willSave': 'будет сохранено как {url}',
+    'st.needAddress': 'Сначала введите адрес сервера',
+    'st.badAddress': 'Адрес не похож на IP или домен — проверьте написание',
+    'st.pinging': 'Проверяю сервер 5 секунд…',
+    'st.pingingMeta': 'перебираю попытки, чтобы исключить случайную потерю пакета',
+    'st.ok': 'Сервер отвечает: {code}',
+    'st.okSelfSigned': 'самоподписанный сертификат — для локальной сети это нормально',
+    'st.saving': 'Сохраняю настройку и открываю мессенджер…',
+    'st.saved': 'Готово: {server}',
+    'st.savedMeta': 'Открываю окно мессенджера на языке {lang}…',
+    'st.retrying': 'Пробую открыть сервер ещё раз…',
+    'st.retryOk': 'Сервер снова на связи: {server}',
+    'st.loadFail': 'Не удалось прочитать настройки: {error}',
+    'st.checkFail': 'Проверка не удалась: {error}',
+    'st.saveFail': 'Не удалось подключиться: {error}',
+    'st.retryFail': 'Сервер по-прежнему не отвечает: {error}',
+    'st.attempt': 'попытка {done}…',
+    'st.attempts': 'попыток: {done} из {total}',
+    'st.rtt': 'средний отклик {ms} мс',
+    'st.loss': 'потеряно {percent} % пакетов',
+    'st.loss100': '100 % потерь — ни одна из {attempts} попыток не дошла',
+    'st.noServer': 'Сначала введите адрес и подключитесь к серверу',
+    'err.dns': 'Не удалось найти такой адрес в сети',
+    'err.refused': 'Сервер найден, но порт закрыт — приложение на нём не запущено',
+    'err.timeout': 'Сервер не ответил за отведённое время',
+    'err.tls': 'Соединение установлено, но TLS-рукопожатие не прошло',
+    'err.http': 'Сервер ответил, но не отдал страницу мессенджера',
+    'err.100': 'Сервер не отвечает (100 % потерь)',
+    'err.hint.dns':
+      'Проверьте адрес: он должен быть IP (например 192.168.1.42) или имя из сети, а не внешний сайт.',
+    'err.hint.refused':
+      'Запустите сервер командой python run.py и убедитесь, что он слушает именно этот порт.',
+    'err.hint.timeout':
+      'Компьютер и сервер должны быть в одной сети. Брандмауэр часто блокирует 5000 — разрешите входящие.',
+    'err.hint.tls':
+      'Включите «Разрешать самоподписанный сертификат» или перезапустите сервер — он выдаст новый сертификат.',
+    'err.hint.http':
+      'Похоже, по этому адресу работает что-то другое. Проверьте порт и адрес в консоли сервера.',
+  },
+  en: {
+    'brand.sub': 'desktop client',
+    'lang.label': 'Interface language',
+    'step.1': 'Server address in your local network',
+    'step.2': 'Checking connection and certificate',
+    'step.3': 'Sign in and enable the microphone',
+    'footer.version': 'Version',
+    title: 'Which server should we connect to?',
+    lead:
+      'Enter the address botyaratalk printed on startup ' +
+      '(for example <code>https://192.168.1.42:5000</code>).',
+    'field.server': 'Server address',
+    'field.cert':
+      'Allow a self-signed certificate. You almost always need this: the local server ' +
+      'runs over HTTPS with a certificate it issued itself — without it the WebView ' +
+      'will not show the page and the microphone and camera stay locked.',
+    'hint.scheme': 'Scheme and port are optional — we add <code>https://</code> and <code>:5000</code>.',
+    'btn.test': 'Test',
+    'btn.testing': 'Testing…',
+    'btn.connect': 'Connect',
+    'btn.connecting': 'Connecting…',
+    'btn.retry': 'Try again',
+    'btn.retrying': 'Retrying…',
+    'btn.change': 'Another server',
+    'tips.summary': 'Cannot connect?',
+    'tips.1': 'The server must be running (<code>python run.py</code>) and listening on port 5000.',
+    'tips.2': 'Make sure the computer and the server are on the same network and check the address in its console.',
+    'tips.3': 'A firewall may block the port — allow incoming connections for Python.',
+    'tips.4': 'You can change the address later from the tray: “Change server…”.',
+
+    'st.prev': 'A previously saved address is filled in — edit it or connect.',
+    'st.hint': 'Press “Test” or “Connect”.',
+    'st.willSave': 'will be saved as {url}',
+    'st.needAddress': 'Enter the server address first',
+    'st.badAddress': 'That does not look like an IP or host name — check the spelling',
+    'st.pinging': 'Pinging the server for 5 seconds…',
+    'st.pingingMeta': 'retrying so a single lost packet does not decide the result',
+    'st.ok': 'Server responds: {code}',
+    'st.okSelfSigned': 'self-signed certificate — normal for a local network',
+    'st.saving': 'Saving settings and opening the messenger…',
+    'st.saved': 'Done: {server}',
+    'st.savedMeta': 'Opening the messenger in {lang}…',
+    'st.retrying': 'Trying to open the server again…',
+    'st.retryOk': 'The server is back: {server}',
+    'st.loadFail': 'Could not read the settings: {error}',
+    'st.checkFail': 'Test failed: {error}',
+    'st.saveFail': 'Could not connect: {error}',
+    'st.retryFail': 'The server still does not respond: {error}',
+    'st.attempt': 'attempt {done}…',
+    'st.attempts': 'attempt {done} of {total}',
+    'st.rtt': 'average response {ms} ms',
+    'st.loss': '{percent} % packets lost',
+    'st.loss100': '100 % packet loss — none of {attempts} attempts got through',
+    'st.noServer': 'Enter an address and connect to a server first',
+    'err.dns': 'That address could not be resolved',
+    'err.refused': 'Host found, but the port is closed — nothing is running there',
+    'err.timeout': 'The server did not answer in time',
+    'err.tls': 'Connection established, but the TLS handshake failed',
+    'err.http': 'The server answered but did not serve the messenger page',
+    'err.100': 'The server does not respond (100 % packet loss)',
+    'err.hint.dns': 'Check the address: it should be a LAN IP (e.g. 192.168.1.42) or host name, not an external site.',
+    'err.hint.refused': 'Start the server with python run.py and make sure it listens on this exact port.',
+    'err.hint.timeout': 'The computer and the server must share a network. Firewalls often block port 5000.',
+    'err.hint.tls': 'Enable “Allow a self-signed certificate”, or restart the server so it issues a new one.',
+    'err.hint.http': 'Something else seems to answer on this address. Check the port and the address in the server console.',
+  },
+};
+
+/** Язык экрана. `ru` по умолчанию — как в остальном проекте. */
+let lang = 'ru';
+
+function t(key, params = {}) {
+  const table = STRINGS[lang] || STRINGS.ru;
+  const template = table[key] ?? STRINGS.ru[key] ?? key;
+  return template.replace(/\{(\w+)\}/g, (match, name) =>
+    params[name] !== undefined && params[name] !== null ? String(params[name]) : match,
+  );
+}
+
+/** Перерисовать все `data-i18n` / `data-i18n-html` узлы. */
+function applyLang(next, { persist = true } = {}) {
+  lang = next === 'en' ? 'en' : 'ru';
+  document.documentElement.lang = lang;
+  document.documentElement.dataset.lang = lang;
+
+  document.querySelectorAll('[data-i18n]').forEach((node) => {
+    node.textContent = t(node.dataset.i18n);
+  });
+  // `html`-вариант нужен там, где в тексте живут <code> — верстаем сами,
+  // строки статичны и в них нет пользовательских данных.
+  document.querySelectorAll('[data-i18n-html]').forEach((node) => {
+    node.innerHTML = t(node.dataset.i18nHtml);
+  });
+  document.querySelectorAll('.lang-btn').forEach((button) => {
+    button.setAttribute('aria-pressed', String(button.dataset.lang === lang));
+  });
+
+  document.title =
+    lang === 'en' ? 'botyaratalk — connect to a server' : 'botyaratalk — подключение к серверу';
+  if (persist && el.form) el.form.dataset.lang = lang;
+
+  // Кнопки в «занятом» состоянии и текущий статус перерисовываем на новом
+  // языке: иначе после переключения остаётся текст на прежнем.
+  if (state.busy) syncBusyLabels();
+  renderStatus();
+}
+
+// ------------------------------------------------------------------ DOM
+
+const el = {
+  form: document.getElementById('form'),
+  server: document.getElementById('server'),
+  allowInvalid: document.getElementById('allow-invalid'),
+  test: document.getElementById('test'),
+  connect: document.getElementById('connect'),
+  retry: document.getElementById('retry'),
+  changeServer: document.getElementById('change-server'),
+  status: document.getElementById('status'),
+  statusText: document.getElementById('status-text'),
+  statusMeta: document.getElementById('status-meta'),
+  version: document.getElementById('version'),
+  configPath: document.getElementById('config-path'),
+  stepServer: document.getElementById('step-server'),
+  stepCheck: document.getElementById('step-check'),
+  stepReady: document.getElementById('step-ready'),
+  ping: document.getElementById('ping'),
+  pingFill: document.getElementById('ping-fill'),
+  pingAttempts: document.getElementById('ping-attempts'),
+  pingRtt: document.getElementById('ping-rtt'),
+};
+
+/** Состояние страницы (минимальное). */
+const state = {
+  busy: false,
+  mode: null, // 'test' | 'connect' | 'retry'
+  serverValid: false,
+  hasSavedServer: false,
+  /** Последний статус в виде {tone, text, meta} — чтобы переводить его при смене языка. */
+  status: null,
+};
+
+// ------------------------------------------------------------- утилиты UI
+
+function setStep(node, done) {
+  node.dataset.done = done ? 'true' : 'false';
+}
+
+/**
+ * Показать статус. `text`/`meta` можно передать строкой (тогда она не
+ * переводится) или объектом `{key, params}` — второй вариант переживает
+ * смену языка: при переключении RU/EN статус перерисовывается заново.
+ */
+function setStatus(tone, text, meta = '') {
+  if (!tone) {
+    el.status.removeAttribute('data-tone');
+    el.statusText.textContent = '';
+    el.statusMeta.textContent = '';
+    state.status = null;
+    return;
+  }
+  state.status = { tone, text, meta };
+  renderStatus();
+}
+
+function renderStatus() {
+  if (!state.status) return;
+  const { tone, text, meta } = state.status;
+  const resolve = (value) => {
+    if (typeof value === 'string') return value;
+    // `{ parts: [...] }` — склейка нескольких переводимых фрагментов.
+    if (Array.isArray(value.parts)) {
+      return value.parts.map((part) => t(part.key, part.params || {})).join(' · ');
+    }
+    return t(value.key, value.params || {});
+  };
+  el.status.dataset.tone = tone;
+  el.statusText.textContent = resolve(text);
+  el.statusMeta.textContent = meta ? resolve(meta) : '';
+}
+
+function syncBusyLabels() {
+  const map = {
+    test: ['btn.testing', 'btn.test'],
+    connect: ['btn.connecting', 'btn.connect'],
+    retry: ['btn.retrying', 'btn.retry'],
+  };
+  Object.entries(map).forEach(([key, [busyKey, idleKey]]) => {
+    const node = el[key];
+    const node_key = state.busy && state.mode === key ? busyKey : idleKey;
+    node.textContent = t(node_key);
+  });
+}
+
+function setBusy(busy, mode = null) {
+  state.busy = busy;
+  state.mode = busy ? mode : null;
+  el.connect.disabled = busy;
+  el.test.disabled = busy;
+  el.retry.disabled = busy;
+  el.server.readOnly = busy;
+  syncBusyLabels();
+  if (!busy) hidePing();
+}
+
+/** Полоса прогона пинга. */
+function showPing() {
+  el.ping.hidden = false;
+  el.pingFill.style.width = '0%';
+  el.pingAttempts.textContent = '';
+  el.pingRtt.textContent = '';
+}
+
+function updatePing(progress, attempts, total = 0, rtt = 0) {
+  el.pingFill.style.width = `${Math.min(100, Math.round(progress * 100))}%`;
+  el.pingAttempts.textContent = total
+    ? t('st.attempts', { done: attempts, total })
+    : t('st.attempt', { done: attempts });
+  el.pingRtt.textContent = rtt ? t('st.rtt', { ms: rtt }) : '';
+}
+
+function hidePing() {
+  el.ping.hidden = true;
+}
+
+/** Показать кнопки «Попробовать снова» / «Другой сервер» после ошибки. */
+function showRecovery(show) {
+  el.retry.hidden = !show || !state.hasSavedServer;
+  el.changeServer.hidden = !show;
+  el.connect.hidden = show && state.hasSavedServer;
+}
+
+/** Человеческое сообщение об ошибке из Rust (`{code, message}`). */
+function describeError(error) {
+  if (!error) return lang === 'en' ? 'Unknown error' : 'Неизвестная ошибка';
+  if (typeof error === 'string') return error;
+  const map = {
+    invalid_address: lang === 'en' ? 'The address looks wrong' : 'Адрес выглядит некорректно',
+    config_io: lang === 'en' ? 'Could not save the setting' : 'Не удалось сохранить настройку',
+    system: lang === 'en' ? 'System error' : 'Системная ошибка',
+    bad_input: lang === 'en' ? 'Invalid input' : 'Некорректные данные',
+    not_configured: lang === 'en' ? 'No server saved yet' : 'Сервер ещё не сохранён',
+  };
+  const prefix = map[error.code];
+  return prefix ? `${prefix}: ${error.message}` : error.message || String(error.code);
+}
+
+async function invoke(command, args = {}) {
+  if (!tauri) throw new Error('страница открыта вне Tauri');
+  return tauri.invoke(command, args);
+}
+
+/**
+ * Предпросмотр нормализации на клиенте — ровно те же правила, что в
+ * `config.rs::normalize_server`, но без сохранения.
+ */
+function previewNormalize(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return null;
+  if (!/^[\x20-\x7e]+$/.test(trimmed)) return null; // Non-ASCII Rust отклонит.
+  try {
+    const withScheme = trimmed.includes('://') ? trimmed : `https://${trimmed}`;
+    const url = new URL(withScheme);
+    if (!['http:', 'https:'].includes(url.protocol)) return null;
+    const port = url.port || '5000';
+    return `${url.protocol}//${url.hostname}:${port}`;
+  } catch {
+    return null;
+  }
+}
+
+// -------------------------------------------------------------- начальный экран
+
+async function boot() {
+  el.version.textContent = '…';
+  try {
+    const info = await invoke('setup_state');
+    el.version.textContent = info.version || '—';
+    el.configPath.textContent = info.config_path ? `конфиг: ${info.config_path}` : '';
+
+    // Язык берём из конфига (его выбрали в прошлый раз), иначе — русский.
+    applyLang(info.lang || 'ru', { persist: false });
+
+    if (info.server) {
+      el.server.value = info.server;
+      state.hasSavedServer = true;
+      setStep(el.stepServer, true);
+      setStatus('info', { key: 'st.prev' });
+    }
+    el.allowInvalid.checked = info.allow_invalid_certificates !== false;
+
+    if (info.startup_error) {
+      setStatus('error', info.startup_error);
+      showRecovery(true);
+    }
+
+    if (info.server && !info.startup_error) {
+      el.connect.focus();
+    } else {
+      el.server.focus();
+      el.server.select();
+    }
+  } catch (error) {
+    setStatus('error', t('st.loadFail', { error: describeError(error) }));
+  }
+  updateLiveHint();
+}
+
+function updateLiveHint() {
+  const preview = previewNormalize(el.server.value);
+  const invalid = el.server.value.trim() !== '' && !preview;
+  el.server.setAttribute('aria-invalid', invalid ? 'true' : 'false');
+  state.serverValid = Boolean(preview);
+
+  // Предпросмотр «будет сохранено как …» пишем только когда в статусе ещё
+  // нет содержательного сообщения. Иначе он затирал бы результат проверки
+  // (средний отклик, потери) и подсказку «что делать» после ошибки —
+  // пользователь видел бы ошибку без объяснения.
+  const tone = el.status.dataset.tone;
+  if (preview && (!tone || tone === 'info')) {
+    el.statusMeta.textContent = t('st.willSave', { url: preview });
+  }
+}
+
+// ----------------------------------------------------------------- проверка
+
+/**
+ * Пинг на 5 секунд.
+ *
+ * Rust делает несколько попыток внутри 5-секундного окна и возвращает
+ * статистику. Пока ждём — показываем прогресс по времени: `invoke` не умеет
+ * стримить, но окно известно константой (5 с), поэтому считаем анимацию
+ * сами. Итог всё равно берём из ответа Rust — он честный.
+ */
+async function check({ silent = false } = {}) {
+  const raw = el.server.value.trim();
+  if (!raw) {
+    setStatus('warn', { key: 'st.needAddress' });
+    el.server.focus();
+    return false;
+  }
+
+  setBusy(true, 'test');
+  showRecovery(false);
+  setStatus('info', { key: 'st.pinging' }, { key: 'st.pingingMeta' });
+  setStep(el.stepCheck, false);
+  showPing();
+
+  const startedAt = performance.now();
+  const total = 5_000;
+  const timer = setInterval(() => {
+    const elapsed = performance.now() - startedAt;
+    const progress = Math.min(1, elapsed / total);
+    // Сколько попыток уже было — оценка по времени шага из Rust
+    // (`PING_INTERVAL` + `CONNECT_TIMEOUT`). Точное число вернёт сам Rust,
+    // врать заранее про «6 из 6» нельзя: при таймауте попыток меньше.
+    updatePing(progress, 1 + Math.floor(elapsed / 1200));
+  }, 100);
+
+  try {
+    const result = await invoke('setup_test', { server: raw });
+    clearInterval(timer);
+    updatePing(1, result.attempts, result.attempts, result.average_ms || 0);
+
+    if (result.reachable) {
+      setStep(el.stepCheck, true);
+      setStep(el.stepServer, true);
+      const code = result.status ? `HTTP ${result.status}` : 'OK';
+      // Части держим ключами, а не готовыми строками: при переключении
+      // языка `renderStatus()` соберёт строку заново.
+      const parts = [];
+      if (result.average_ms) parts.push({ key: 'st.rtt', params: { ms: result.average_ms } });
+      parts.push({ key: 'st.loss', params: { percent: result.packet_loss || 0 } });
+      if (result.invalid_certificate) parts.push({ key: 'st.okSelfSigned' });
+
+      setStatus(
+        result.invalid_certificate ? 'warn' : 'ok',
+        { key: 'st.ok', params: { code } },
+        { parts },
+      );
+      showRecovery(false);
+      return true;
+    }
+
+    reportFailure(result);
+    return false;
+  } catch (error) {
+    clearInterval(timer);
+    if (!silent) setStatus('error', t('st.checkFail', { error: describeError(error) }));
+    showRecovery(true);
+    return false;
+  } finally {
+    setBusy(false);
+    updateLiveHint();
+  }
+}
+
+/** Внятная ошибка вместо «не отвечает»: причина + что делать. */
+function reportFailure(result) {
+  const reason = result.reason || 'timeout';
+  const loss = result.packet_loss ?? 100;
+  const isTotal = loss >= 100;
+
+  // Заголовок выбираем по машинной причине из Rust (`reason`), а не по
+  // тексту: так же он переводится при смене языка.
+  const titleKey = !isTotal
+    ? 'err.http'
+    : reason === 'dns'
+      ? 'err.dns'
+      : reason === 'refused'
+        ? 'err.refused'
+        : reason === 'tls'
+          ? 'err.tls'
+          : result.attempts > 1
+            ? 'err.100'
+            : 'err.timeout';
+
+  const lossPart = isTotal && result.attempts > 1
+    ? { key: 'st.loss100', params: { attempts: result.attempts } }
+    : { key: 'st.loss', params: { percent: loss } };
+
+  // Подсказка «что делать» — ключ под конкретную причину; если для причины
+  // своего текста нет, берём общий про таймаут.
+  const hintKey = `err.hint.${reason}`;
+  const hint = hintKey in STRINGS[lang] || hintKey in STRINGS.ru ? hintKey : 'err.hint.timeout';
+
+  setStatus('error', { key: titleKey }, { parts: [lossPart, { key: hint }] });
+  setStep(el.stepCheck, false);
+  showRecovery(true);
+}
+
+// -------------------------------------------------------------- сохранение
+
+async function connect() {
+  const raw = el.server.value.trim();
+  if (!state.serverValid) {
+    setStatus('warn', { key: 'st.badAddress' });
+    el.server.focus();
+    return;
+  }
+
+  setBusy(true, 'connect');
+  setStatus('info', { key: 'st.saving' });
+
+  try {
+    const result = await invoke('setup_save', {
+      server: raw,
+      allowInvalidCertificates: el.allowInvalid.checked,
+      lang,
+    });
+    setStep(el.stepServer, true);
+    setStep(el.stepCheck, true);
+    setStep(el.stepReady, true);
+    setStatus(
+      'ok',
+      { key: 'st.saved', params: { server: result.server } },
+      { key: 'st.savedMeta', params: { lang: result.lang === 'en' ? 'English' : 'русском' } },
+    );
+    // Окно откроет Rust; эту страницу он закроет сам.
+  } catch (error) {
+    setStatus('error', t('st.saveFail', { error: describeError(error) }));
+    showRecovery(true);
+    setBusy(false);
+  }
+}
+
+/** «Попробовать снова»: не перезапускаем клиент, а просим Rust повторить. */
+async function retry() {
+  const raw = el.server.value.trim();
+
+  // Если адрес в поле отличается от сохранённого — сначала сохраняем его,
+  // иначе «попробовать снова» пробовало бы старый адрес (частая ловушка).
+  const preview = previewNormalize(raw);
+  if (raw && preview) {
+    setBusy(true, 'retry');
+    setStatus('info', { key: 'st.retrying' });
+    try {
+      const result = await invoke('server_retry');
+      setStatus('ok', { key: 'st.retryOk', params: { server: result.server } });
+      return;
+    } catch (error) {
+      setStatus('error', t('st.retryFail', { error: describeError(error) }));
+      showRecovery(true);
+      return;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!state.hasSavedServer) {
+    setStatus('warn', { key: 'st.noServer' });
+    el.server.focus();
+    return;
+  }
+
+  setBusy(true, 'retry');
+  setStatus('info', { key: 'st.retrying' });
+  try {
+    const result = await invoke('server_retry');
+    setStatus('ok', t('st.retryOk', { server: result.server }));
+  } catch (error) {
+    setStatus('error', t('st.retryFail', { error: describeError(error) }));
+    showRecovery(true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+// ------------------------------------------------------------------ события
+
+el.form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (state.busy) return;
+  connect();
+});
+
+el.test.addEventListener('click', () => {
+  if (state.busy) return;
+  check();
+});
+
+el.retry.addEventListener('click', () => {
+  if (state.busy) return;
+  retry();
+});
+
+el.changeServer.addEventListener('click', () => {
+  if (state.busy) return;
+  showRecovery(false);
+  state.hasSavedServer = false; // принудительно даём ввести новый адрес
+  el.server.value = '';
+  el.server.readOnly = false;
+  setStep(el.stepServer, false);
+  setStep(el.stepCheck, false);
+  setStatus('info', { key: 'st.hint' });
+  el.server.focus();
+});
+
+el.server.addEventListener('input', () => {
+  setStep(el.stepCheck, false);
+  showRecovery(false);
+  updateLiveHint();
+});
+
+el.server.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    if (state.busy) return;
+    state.serverValid ? connect() : check();
+  }
+});
+
+// Переключение языка: сразу перерисовываем экран. В конфиг язык попадёт
+// при «Подключиться» и уедет в cookie botyaratalk_lang для веб-версии.
+document.querySelectorAll('.lang-btn').forEach((button) => {
+  button.addEventListener('click', () => {
+    if (state.busy) return;
+    applyLang(button.dataset.lang);
+    updateLiveHint();
+    if (!el.status.dataset.tone) setStatus('info', { key: 'st.hint' });
+  });
+});
+
+// Ctrl/Cmd+Enter — «Подключиться» из любого места формы.
+document.addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !state.busy) {
+    state.serverValid ? connect() : check();
+  }
+});
+
+applyLang('ru', { persist: false });
+boot();
+
+</script>
+</body>
+</html>

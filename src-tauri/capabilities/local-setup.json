@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "local-setup",
+  "description": "Локальный экран настройки сервера (окно setup). Доступ к IPC только у страниц из бандла.",
+  "local": true,
+  "windows": [
+    "setup"
+  ],
+  "permissions": [
+    "core:event:default",
+    "allow-setup-state",
+    "allow-setup-save",
+    "allow-setup-test",
+    "allow-app-info",
+    "allow-open-external",
+    "allow-server-retry",
+    "allow-webrtc-report"
+  ]
+}

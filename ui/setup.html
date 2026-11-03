@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="catppuccin-mocha" data-lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <!--
+    Локальный экран живёт в бандле приложения (tauri://localhost), поэтому
+    CSP можно держать строгим: только свои файлы, никаких внешних загрузок.
+  -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src ipc: http://ipc.localhost">
+  <title>botyaratalk — подключение к серверу</title>
+  <link rel="stylesheet" href="setup.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="aside">
+      <div class="brand">
+        <img src="logo.png" alt="" width="44" height="44">
+        <h1>botyaratalk<small data-i18n="brand.sub">desktop client</small></h1>
+      </div>
+
+      <!-- Переключатель языка: сразу меняет и этот экран, и язык мессенджера
+           (уходит в cookie botyaratalk_lang, её читает сервер). -->
+      <div class="lang" role="group" aria-label="Language / Язык">
+        <button type="button" class="lang-btn" data-lang="ru" aria-pressed="true">RU</button>
+        <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+      </div>
+
+      <ol class="steps">
+        <li id="step-server" data-done="false"><b>1</b><span data-i18n="step.1">Адрес сервера в вашей локальной сети</span></li>
+        <li id="step-check" data-done="false"><b>2</b><span data-i18n="step.2">Проверка соединения и сертификата</span></li>
+        <li id="step-ready" data-done="false"><b>3</b><span data-i18n="step.3">Вход в мессенджер и микрофон</span></li>
+      </ol>
+
+      <footer>
+        <div><span data-i18n="footer.version">Версия</span> <span id="version">…</span></div>
+        <div id="config-path"></div>
+      </footer>
+    </aside>
+
+    <main>
+      <h2 data-i18n="title">К какому серверу подключиться?</h2>
+      <p class="lead" data-i18n-html="lead">
+        Введите адрес, который botyaratalk напечатал при запуске
+        (например, <code>https://192.168.1.42:5000</code>).
+      </p>
+
+      <div class="status" id="status" role="status" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span>
+        <span>
+          <span id="status-text"></span>
+          <span class="meta" id="status-meta"></span>
+        </span>
+      </div>
+
+      <!-- Полоса прогона пинга: 5 секунд, 6 попыток. Показываем, что работа
+           идёт, а не «зависло». -->
+      <div class="ping" id="ping" hidden>
+        <div class="ping-track"><div class="ping-fill" id="ping-fill"></div></div>
+        <div class="ping-meta">
+          <span id="ping-attempts">0 / 0</span>
+          <span id="ping-rtt">—</span>
+        </div>
+      </div>
+
+      <form id="form" novalidate>
+        <label class="field">
+          <span data-i18n="field.server">Адрес сервера</span>
+          <div class="input-row">
+            <input
+              id="server"
+              name="server"
+              type="text"
+              inputmode="url"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="192.168.1.42:5000"
+              aria-describedby="server-hint"
+              required
+            >
+            <button type="button" class="btn-ghost" id="test" data-i18n="btn.test">Проверить</button>
+          </div>
+        </label>
+        <p class="hint" id="server-hint" data-i18n-html="hint.scheme">
+          Можно без схемы и порта — подставим <code>https://</code> и <code>:5000</code>.
+        </p>
+
+        <label class="checkbox">
+          <input type="checkbox" id="allow-invalid" checked>
+          <span data-i18n="field.cert">
+            Разрешать самоподписанный сертификат.
+            Нужно почти всегда: локальный сервер работает по HTTPS с сертификатом,
+            который он выдал сам — без этого WebView не покажет страницу,
+            а микрофон и камера не получат доступ.
+          </span>
+        </label>
+
+        <!-- Две кнопки на одном месте: «Подключиться» и «Попробовать снова».
+             Вторая появляется после ошибки — не надо перезапускать клиент. -->
+        <div class="actions">
+          <button type="submit" class="btn-primary" id="connect" data-i18n="btn.connect">Подключиться</button>
+          <button type="button" class="btn-primary" id="retry" data-i18n="btn.retry" hidden>Попробовать снова</button>
+          <button type="button" class="btn-ghost" id="change-server" data-i18n="btn.change" hidden>Другой сервер</button>
+        </div>
+      </form>
+
+      <details class="tips">
+        <summary data-i18n="tips.summary">Не подключается?</summary>
+        <ul id="tips-list">
+          <li data-i18n-html="tips.1">Сервер должен быть запущен командой <code>python run.py</code> и слушать порт 5000.</li>
+          <li data-i18n="tips.2">Проверьте, что компьютер и сервер в одной сети и адрес из вывода консоли.</li>
+          <li data-i18n="tips.3">Брандмауэр может блокировать порт — разрешите входящие для Python.</li>
+          <li data-i18n="tips.4">Если адрес меняется, его можно поменять из трея: «Сменить сервер…».</li>
+        </ul>
+      </details>
+    </main>
+  </div>
+
+  <script type="module" src="setup.js"></script>
+</body>
+</html>

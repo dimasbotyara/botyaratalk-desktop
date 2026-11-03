@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>botyaratalk-desktop — схема IPC</title>
+<style>
+  :root{
+    --base:#1e1e2e; --mantle:#181825; --crust:#11111b; --surface0:#313244; --surface1:#45475a;
+    --text:#cdd6f4; --subtext:#a6adc8; --mauve:#cba6f7; --blue:#89b4fa; --green:#a6e3a1;
+    --yellow:#f9e2af; --red:#f38ba8; --peach:#fab387;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; min-height:100vh; padding:28px 20px 60px;
+    background:radial-gradient(1100px 500px at 10% -10%,rgba(203,166,247,.16),transparent 60%),
+               radial-gradient(900px 500px at 110% 10%,rgba(137,180,250,.12),transparent 55%),var(--base);
+    color:var(--text);
+    font:14px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  .wrap{max-width:1180px;margin:0 auto}
+  h1{font-size:22px;margin:0 0 4px;font-weight:650;letter-spacing:.2px}
+  h1 small{font-weight:400;color:var(--subtext);font-size:13px;margin-left:10px}
+  .lead{color:var(--subtext);margin:0 0 22px;font-size:13.5px}
+  .grid{display:grid;grid-template-columns:1fr 190px 1fr;gap:0;align-items:stretch}
+  .col{
+    background:linear-gradient(170deg,var(--mantle),var(--crust));
+    border:1px solid var(--surface0);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;
+  }
+  .col h2{
+    margin:0 0 2px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--subtext);font-weight:600;
+    display:flex;align-items:center;gap:8px;
+  }
+  .tag{font-size:10px;padding:2px 7px;border-radius:999px;background:var(--surface0);color:var(--text);letter-spacing:.02em;text-transform:none}
+  .tag.rust{background:rgba(250,179,135,.16);color:var(--peach)}
+  .tag.js{background:rgba(166,227,161,.16);color:var(--green)}
+  .card{
+    background:var(--surface0);border:1px solid transparent;border-radius:11px;padding:10px 12px;
+    cursor:pointer;transition:border-color .15s,background .15s,transform .12s;
+  }
+  .card:hover{border-color:var(--surface1);transform:translateY(-1px)}
+  .card[aria-pressed="true"]{border-color:var(--mauve);background:color-mix(in srgb,var(--surface0) 75%,var(--mauve) 12%)}
+  .card b{display:block;font-size:13px;font-weight:600;margin-bottom:2px}
+  .card code{font-size:11px;color:var(--subtext);background:none;padding:0}
+  .card p{margin:4px 0 0;font-size:11.5px;color:var(--subtext)}
+  .mid{
+    display:flex;flex-direction:column;justify-content:center;gap:10px;padding:0 6px;
+  }
+  .arrow{
+    position:relative;text-align:center;font-size:10.5px;color:var(--subtext);
+    padding:5px 4px;border-radius:8px;cursor:pointer;transition:.15s;border:1px dashed transparent;
+  }
+  .arrow:hover,.arrow[aria-pressed="true"]{border-color:var(--blue);color:var(--text);background:rgba(137,180,250,.07)}
+  .arrow .name{display:block;font-weight:600;font-size:11px;color:var(--blue)}
+  .arrow .line{display:block;font-size:15px;line-height:1;color:var(--surface1);margin-top:2px}
+  .detail{
+    margin-top:20px;display:grid;grid-template-columns:1.15fr 1fr;gap:16px;
+  }
+  .panel{
+    background:var(--mantle);border:1px solid var(--surface0);border-radius:14px;padding:16px 18px;min-height:230px;
+  }
+  .panel h3{margin:0 0 10px;font-size:15px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .panel .badge{font-size:10.5px;padding:2px 8px;border-radius:999px;background:var(--surface0);color:var(--subtext)}
+  .panel p{margin:8px 0;color:var(--subtext);font-size:13px}
+  .panel ul{margin:8px 0 0;padding-left:18px;color:var(--subtext);font-size:12.5px;display:grid;gap:5px}
+  pre{
+    margin:10px 0 0;background:var(--crust);border:1px solid var(--surface0);border-radius:10px;
+    padding:12px 14px;overflow:auto;font-size:11.5px;line-height:1.6;color:#d7dcea;
+  }
+  .k{color:var(--mauve)} .s{color:var(--green)} .c{color:var(--surface1)} .f{color:var(--blue)} .n{color:var(--peach)}
+  .hint{margin-top:18px;color:var(--surface1);font-size:12px;text-align:center}
+  .flowline{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .flowline span{font-size:11.5px;padding:4px 9px;border-radius:7px;background:var(--surface0);color:var(--subtext)}
+  .flowline i{color:var(--surface1);font-style:normal}
+  @media (max-width:860px){
+    .grid{grid-template-columns:1fr}
+    .mid{flex-direction:row;flex-wrap:wrap;padding:10px 0}
+    .detail{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>botyaratalk-desktop <small>схема связи Rust ↔ WebView</small></h1>
+  <p class="lead">Нажмите на любую карточку или стрелку — покажу код, который за это отвечает.</p>
+
+  <div class="grid">
+    <!-- ================= Rust ================= -->
+    <div class="col">
+      <h2>Rust / Tauri core <span class="tag rust">native</span></h2>
+
+      <div class="card" role="button" tabindex="0" data-id="config" aria-pressed="false">
+        <b>Конфиг адреса сервера</b>
+        <code>config.rs · app_config_dir/config.json</code>
+        <p>normalize_server() + атомарная запись, битый JSON → config.json.broken</p>
+      </div>
+
+      <div class="card" role="button" tabindex="0" data-id="setup" aria-pressed="false">
+        <b>Экран настройки</b>
+        <code>ui/setup.html · commands::setup_* · server_retry</code>
+        <p>Пинг 5 с (несколько попыток), RU/EN, «Попробовать снова» / «Другой сервер»</p>
+      </div>
+
+      <div class="card" role="button" tabindex="0" data-id="tray" aria-pressed="false">
+        <b>Трей + индикатор микрофона</b>
+        <code>tray.rs · icons/tray/mic-{on,off}.png</code>
+        <p>set_icon() на каждое переключение, меню: Открыть / PTT / Сменить сервер / Выход</p>
+      </div>
+
+      <div class="card" role="button" tabindex="0" data-id="hotkey" aria-pressed="false">
+        <b>Глобальный хоткей</b>
+        <code>hotkey.rs · tauri-plugin-global-shortcut</code>
+        <p>Ctrl+Shift+M работает свёрнутым; режимы toggle и push-to-talk</p>
+      </div>
+
+      <div class="card" role="button" tabindex="0" data-id="tls" aria-pressed="false">
+        <b>Самоподписанный сертификат</b>
+        <code>platform/linux.rs · windows.rs</code>
+        <p>WebKitGTK: TLS-политика Ignore + allow_tls_certificate_for_host</p>
+      </div>
+
+      <div class="card" role="button" tabindex="0" data-id="acl" aria-pressed="false">
+        <b>Точечный ACL для удалённого origin</b>
+        <code>windows.rs · CapabilityBuilder::new("main-remote")</code>
+        <p>6 команд для сервера; конфиг и файлы недоступны</p>
+      </div>
+    </div>
+
+    <!-- ================= стрелки ================= -->
+    <div class="mid">
+      <div class="arrow" role="button" tabindex="0" data-id="a-mic" aria-pressed="false">
+        <span class="name">invoke('mic-state')</span>
+        Rust ◄── WebView
+        <span class="line">──────►</span>
+      </div>
+      <div class="arrow" role="button" tabindex="0" data-id="a-hotkey" aria-pressed="false">
+        <span class="name">hotkey/mic-toggle</span>
+        Rust ──► WebView
+        <span class="line">◄──────</span>
+      </div>
+      <div class="arrow" role="button" tabindex="0" data-id="a-notify" aria-pressed="false">
+        <span class="name">invoke('notify')</span>
+        Rust ◄── WebView
+        <span class="line">──────►</span>
+      </div>
+      <div class="arrow" role="button" tabindex="0" data-id="a-room" aria-pressed="false">
+        <span class="name">notify/open-room</span>
+        Rust ──► WebView
+        <span class="line">◄──────</span>
+      </div>
+      <div class="arrow" role="button" tabindex="0" data-id="a-lang" aria-pressed="false">
+        <span class="name">cookie botyaratalk_lang</span>
+        Rust ──► WebView
+        <span class="line">◄──────</span>
+      </div>
+    </div>
+
+    <!-- ================= JS ================= -->
+    <div class="col">
+      <h2>WebView / веб-клиент <span class="tag js">remote URL</span></h2>
+
+      <div class="card" role="button" tabindex="0" data-id="voice" aria-pressed="false">
+        <b>voice.js (существующий)</b>
+        <code>toggleMute() · if (track) track.enabled = !state.muted</code>
+        <p>шина: voice:joined / voice:left / voice:mute-changed</p>
+      </div>
+
+      <div class="card" role="button" tabindex="0" data-id="bridge" aria-pressed="false">
+        <b>voice-bridge.js (новый)</b>
+        <code>src-tauri/bridge/voice-bridge.js</code>
+        <p>Слушает шину → syncMicState(); слушает Rust → toggleMute()/setMuted()</p>
+      </div>
+
+      <div class="card" role="button" tabindex="0" data-id="core" aria-pressed="false">
+        <b>tauri-core.js</b>
+        <code>invoke() · listen() без npm</code>
+        <p>Обёртка над window.__TAURI_INTERNALS__; isDesktop = false вне Tauri</p>
+      </div>
+
+      <div class="card" role="button" tabindex="0" data-id="desktop" aria-pressed="false">
+        <b>desktop.js</b>
+        <code>notify() · openExternal() · appInfo()</code>
+        <p>Фасад для веб-кода, безопасный в браузере (no-op)</p>
+      </div>
+
+      <div class="card" role="button" tabindex="0" data-id="notif" aria-pressed="false">
+        <b>notifications.js (существующий)</b>
+        <code>new Notification(...)</code>
+        <p>В десктопе заменяется на нативные тосты через desktop.notify()</p>
+      </div>
+
+      <div class="card" role="button" tabindex="0" data-id="main" aria-pressed="false">
+        <b>main.js (существующий)</b>
+        <code>attachVoiceBridge({ bus, toggleMute, setMuted, inVoice, toast })</code>
+        <p>Три строки инициализации в конце init()</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= детали ================= -->
+  <div class="detail">
+    <div class="panel">
+      <h3 id="d-title">Выберите элемент схемы</h3>
+      <div id="d-body"><p>Карточки и стрелки кликабельны. Здесь появится описание, код и подводные камни.</p></div>
+    </div>
+    <div class="panel">
+      <h3>Полный цикл «нажали Ctrl+Shift+M»</h3>
+      <div class="flowline">
+        <span>global shortcut</span><i>→</i><span>hotkey.rs</span><i>→</i><span>emit hotkey/mic-toggle</span><i>→</i>
+        <span>voice-bridge.js</span><i>→</i><span>voice.toggleMute()</span><i>→</i><span>track.enabled = !</span>
+      </div>
+      <div class="flowline">
+        <span>voice:mute-changed</span><i>→</i><span>invoke mic-state</span><i>→</i><span>tray.set_icon()</span>
+      </div>
+      <p style="margin-top:14px">Rust никогда не касается WebRTC: он только пересылает «пользователь нажал»
+      и рисует иконку по факту, полученному из WebView. Поэтому источник правды о треке — всегда <code>voice.js</code>,
+      и перезагрузка страницы не рассинхронизирует трей.</p>
+      <pre><span class="c">// voice-bridge.js, ядро (сокращённо)</span>
+<span class="k">const</span> isMicLive = () =&gt; state.joined &amp;&amp; !state.muted;
+<span class="k">function</span> <span class="f">publish</span>() {
+  document.documentElement.dataset.mic = isMicLive() ? <span class="s">'on'</span> : <span class="s">'off'</span>;
+  <span class="k">if</span> (changed) <span class="f">syncMicState</span>(isMicLive());  <span class="c">// → Rust → трей</span>
+}</pre>
+    </div>
+  </div>
+
+  <p class="hint">Схема соответствует коду в <code>src-tauri/src/*.rs</code>, <code>src-tauri/bridge/*.js</code> и <code>ui/setup.js</code></p>
+</div>
+
+<script>
+const DETAILS = {
+  config: {
+    title: 'Конфиг адреса', tag: 'config.rs',
+    html: `<p>Единственное место, где живёт настройка. Путь — <code>app_config_dir/config.json</code>
+      (Linux <code>~/.config/chat.botyaratalk.desktop/</code>).</p>
+      <ul><li>Запись атомарная: временный файл → <code>rename()</code>, чтобы отключение питания не оставило обрезанный JSON.</li>
+      <li>Битый файл переименовывается в <code>config.json.broken</code>, приложение стартует как в первый раз.</li>
+      <li>Новые поля в старом конфиге получают значения из <code>#[serde(default)]</code> — обновления не ломают настройки.</li></ul>
+      <pre><span class="k">pub fn</span> <span class="f">normalize_server</span>(input: &amp;<span class="k">str</span>) -&gt; <span class="n">Result</span>&lt;String, AppError&gt;
+<span class="c">// "192.168.1.42"          → https://192.168.1.42:5000</span>
+<span class="c">// "http://10.0.0.7:8080"  → http://10.0.0.7:8080</span>
+<span class="c">// "https://host/app?x=1"  → https://host:5000   (путь режем)</span></pre>`
+  },
+  setup: {
+    title: 'Экран настройки', tag: 'ui/setup.html',
+    html: `<p>Локальная страница в бандле (не с сервера!) — иначе при первом запуске показывать было бы нечего.
+      Имена команд — <b>ровно как в Rust</b>: Tauri сверяет строку из <code>invoke()</code> с ACL буквально,
+      поэтому <code>setup_state</code>, а не <code>setup-state</code>.</p>
+      <ul><li><code>setup_state</code> — прошлый адрес, язык, путь к конфигу, ошибка старта.</li>
+      <li><code>setup_test</code> — пинг 5 секунд: несколько попыток TCP → TLS → <code>GET /</code>, возвращает статистику.</li>
+      <li><code>setup_save</code> — нормализует, сохраняет адрес и язык, открывает главное окно.</li>
+      <li><code>server_retry</code> — «Попробовать снова» без перезапуска клиента.</li></ul>
+      <pre><span class="c">// setup.js</span>
+<span class="k">const</span> result = <span class="k">await</span> <span class="f">invoke</span>(<span class="s">'setup_test'</span>, { server: raw });
+<span class="c">// { reachable: false, packet_loss: 100, attempts: 3,</span>
+<span class="c">//   reason: 'timeout' | 'dns' | 'refused' | 'tls' | 'http' | 'ok',</span>
+<span class="c">//   average_ms: 38, invalid_certificate: true, ... }</span></pre>
+      <p>Из <code>reason</code> UI строит не «не отвечает», а конкретную причину и совет: DNS, закрытый порт,
+      таймаут, TLS. Язык уходит в конфиг и дальше в cookie <code>botyaratalk_lang</code>, поэтому
+      мессенджер открывается уже переведённым.</p>`
+  },
+  tray: {
+    title: 'Трей и индикатор', tag: 'tray.rs',
+    html: `<p>Два PNG вшиты в бинарь через <code>include_bytes!</code> — работают и в <code>cargo run</code>, и в AppImage.</p>
+      <ul><li>Зелёный микрофон — «меня слышно», красный перечёркнутый — «выключен».</li>
+      <li>Меняется через <code>TrayIcon::set_icon()</code> по команде <code>mic-state</code>.</li>
+      <li>Меню: Открыть · Микрофон · Push-to-Talk · Сменить сервер · Выход.</li>
+      <li>Закрытие окна прячет в трей (<code>close_to_tray: true</code>).</li></ul>
+      <pre><span class="k">pub fn</span> <span class="f">apply_mic_icon</span>&lt;R: Runtime&gt;(tray: &amp;TrayIcon&lt;R&gt;, on: <span class="k">bool</span>) {
+  <span class="k">if let</span> Ok(img) = icon_image(on) { <span class="k">let</span> _ = tray.<span class="f">set_icon</span>(<span class="n">Some</span>(img)); }
+}</pre>`
+  },
+  hotkey: {
+    title: 'Глобальный хоткей', tag: 'hotkey.rs',
+    html: `<p><code>tauri-plugin-global-shortcut</code> слушает клавиатуру на уровне ОС — работает при свёрнутом окне.</p>
+      <ul><li><code>ShortcutState::Pressed</code> → событие в WebView.</li>
+      <li>Автоповтор ОС отсекается флагом <code>PTT_HELD</code>, иначе трек «мигал» бы.</li>
+      <li>Занятая комбинация не мешает запуску: ошибка уходит в UI событием <code>hotkey/error</code>.</li>
+      <li>Режим PTT: <code>Pressed</code> — включить, <code>Released</code> — вернуть прежнее состояние.</li></ul>
+      <pre><span class="k">if</span> ptt_mode() {
+  <span class="k">match</span> state {
+    <span class="n">Pressed</span> <span class="k">if</span> !PTT_HELD.<span class="f">swap</span>(<span class="k">true</span>, SeqCst) =&gt; window.<span class="f">emit</span>(PTT_PRESSED, ()),
+    <span class="n">Released</span> <span class="k">if</span> PTT_HELD.<span class="f">swap</span>(<span class="k">false</span>, SeqCst) =&gt; window.<span class="f">emit</span>(PTT_RELEASED, ()),
+    _ =&gt; {}
+  }
+}</pre>`
+  },
+  tls: {
+    title: 'Обход самоподписанного серта', tag: 'platform/linux.rs',
+    html: `<p>Без этого WebView не откроет <code>https://192.168.1.42:5000</code> с самоподписанным сертификатом,
+      а без HTTPS не заработает <code>getUserMedia</code> (Secure Context).</p>
+      <ul><li><b>Linux:</b> <code>set_tls_errors_policy(Ignore)</code> + сигнал <code>load-failed-with-tls-errors</code>.</li>
+      <li><b>Windows:</b> флаг WebView2 <code>--ignore-certificate-errors</code>.</li>
+      <li><b>macOS:</b> <code>security add-trusted-cert</code> или <code>NSExceptionDomains</code> в Info.plist.</li></ul>
+      <pre>webview.<span class="f">connect_load_failed_with_tls_errors</span>(|view, uri, cert, _| {
+    <span class="k">let</span> host = <span class="f">host_of</span>(uri);
+    view.<span class="f">context</span>().<span class="f">allow_tls_certificate_for_host</span>(cert, &amp;host);
+    view.<span class="f">reload</span>();
+    <span class="k">true</span>
+});</pre>`
+  },
+  acl: {
+    title: 'Точечный ACL', tag: 'windows.rs',
+    html: `<p>Адрес сервера неизвестен на этапе сборки, поэтому capability для удалённого origin
+      добавляется в рантайме через <code>add_capability()</code>.</p>
+      <ul><li>Разрешено ровно: <code>mic-state</code>, <code>mic-state-sync</code>, <code>notify</code>,
+      <code>notification-support</code>, <code>app-info</code>, <code>open-external</code>.</li>
+      <li><code>setup-*</code> (доступ к конфигу и диску) — только локальному окну.</li>
+      <li>App-манифест в <code>build.rs</code> включает строгий режим: без записи в capability
+      удалённая страница не вызовет ни одной команды.</li></ul>
+      <pre><span class="f">CapabilityBuilder</span>::<span class="f">new</span>(<span class="s">"main-remote"</span>)
+    .<span class="f">local</span>(<span class="k">false</span>)
+    .<span class="f">remote</span>(server.<span class="f">to_string</span>())   <span class="c">// https://192.168.1.42:5000</span>
+    .<span class="f">window</span>(<span class="s">"main"</span>)
+    .<span class="f">permissions</span>(REMOTE_PERMISSIONS)</pre>`
+  },
+  voice: {
+    title: 'voice.js — источник правды', tag: 'веб-версия',
+    html: `<p>Существующий модуль веб-клиента. Микрофон глушится флагом трека, а не остановкой потока:</p>
+      <pre><span class="c">// static/js/voice.js</span>
+<span class="k">export function</span> <span class="f">toggleMute</span>() {
+  <span class="k">if</span> (!state.joined) <span class="k">return</span>;
+  state.muted = !state.muted;
+  <span class="k">const</span> track = <span class="f">outboundAudioTrack</span>();
+  <span class="k">if</span> (track) track.enabled = !state.muted;   <span class="c">// ← та самая строка</span>
+  ...
+  <span class="f">bus</span>.<span class="f">emit</span>(<span class="s">'voice:mute-changed'</span>, { muted: state.muted });
+}</pre>
+      <p>Мост не дублирует эту логику — он вызывает её. Поэтому состояние кнопки, плитки участника
+      и трея всегда совпадают.</p>`
+  },
+  bridge: {
+    title: 'voice-bridge.js', tag: 'src-tauri/bridge/',
+    html: `<p>Единственное место, которое знает и про <code>voice.js</code>, и про Tauri.</p>
+      <ul><li>Подписан на <code>voice:joined / voice:left / voice:mute-changed</code>.</li>
+      <li>Включает/выключает микрофон по событиям Rust (хоткей, меню трея).</li>
+      <li>Вне голосового канала хоткей игнорируется — чтобы «Ctrl+Shift+M» не включал
+      микрофон человеку, который не в звонке.</li>
+      <li>PTT запоминает исходное состояние и возвращает его на отпускании клавиши.</li></ul>
+      <pre><span class="f">attachVoiceBridge</span>({
+  bus, toggleMute, setMuted, inVoice, toast
+});   <span class="c">// 3 строки в main.js — и всё связано</span></pre>`
+  },
+  core: {
+    title: 'tauri-core.js', tag: 'без npm',
+    html: `<p>Сорок строк вместо <code>@tauri-apps/api</code>: веб-репозиторий принципиально живёт без npm,
+      и мост не должен это ломать.</p>
+      <ul><li><code>isDesktop</code> — есть ли <code>window.__TAURI_INTERNALS__</code>.</li>
+      <li><code>listen()</code> использует <code>transformCallback</code> — тот же путь, что официальный пакет.</li>
+      <li><code>target: { kind: 'Any' }</code> — иначе часть событий «теряется» между webview и window.</li></ul>
+      <pre><span class="k">export const</span> isDesktop = <span class="f">Boolean</span>(window.__TAURI_INTERNALS__);
+<span class="k">export async function</span> <span class="f">invoke</span>(cmd, args = {}) {
+  <span class="k">if</span> (!isDesktop) <span class="k">throw</span> ...;
+  <span class="k">return</span> window.__TAURI_INTERNALS__.<span class="f">invoke</span>(cmd, args);
+}</pre>`
+  },
+  desktop: {
+    title: 'desktop.js', tag: 'фасад',
+    html: `<p>Публичное API для веб-кода. В браузере все функции честно отвечают «не умею»,
+      а вызывающий код остаётся на прежнем поведении.</p>
+      <ul><li><code>notify({title, body, room})</code> — системный тост.</li>
+      <li><code>openExternal(url)</code> — только http/https.</li>
+      <li><code>appInfo()</code> — версия, платформа, активный хоткей.</li>
+      <li><code>syncMicState(on)</code> — иконка трея.</li></ul>
+      <pre><span class="k">if</span> (isDesktop) {
+  <span class="k">await</span> <span class="f">notify</span>({ title, body, room });
+  <span class="k">return</span>;   <span class="c">// браузерный Notification не нужен</span>
+}</pre>`
+  },
+  notif: {
+    title: 'notifications.js', tag: 'веб-версия',
+    html: `<p>Внутри WebView <code>new Notification()</code> либо дублирует системный тост, либо молчит.
+      Поэтому одна ветка:</p>
+      <pre><span class="k">import</span> { isDesktop, notify } <span class="k">from</span> <span class="s">'./desktop.js'</span>;
+
+<span class="k">export function</span> <span class="f">showNotification</span>({ room, username, text, roomName }) {
+  <span class="k">if</span> (isDesktop) {
+    <span class="f">notify</span>({ title: <span class="s">\`\${username} · \${roomName}\`</span>, body: text, room });
+    <span class="k">return</span>;
+  }
+  ... <span class="c">// прежний браузерный путь без изменений</span>
+}</pre>
+      <p>Клик по тосту вернётся событием <code>notify/open-room</code> и откроет нужную комнату.</p>`
+  },
+  main: {
+    title: 'main.js', tag: 'точка входа',
+    html: `<p>Всё, что нужно добавить в существующий веб-код:</p>
+      <pre><span class="c">// в конце init()</span>
+<span class="f">initDesktop</span>().<span class="f">then</span>((info) =&gt; {
+  <span class="k">if</span> (!info.active) <span class="k">return</span>;
+  <span class="k">const</span> bridge = <span class="f">attachVoiceBridge</span>({
+    bus, toggleMute, setMuted, inVoice: isInVoice, toast,
+  });
+  <span class="f">exposeDebug</span>(bridge);
+});</pre>
+      <p>Плюс <code>setMuted()</code> в <code>voice.js</code> (для PTT) — итого ~25 строк изменений.
+      Подробный патч: <code>patches/web-integration.md</code>.</p>`
+  },
+  'a-mic': {
+    title: 'invoke("mic-state")', tag: 'WebView → Rust',
+    html: `<p>Сообщение «микрофон теперь вот такой» — вызывается из <code>publish()</code>
+      только при реальном изменении, чтобы иконка не передёргивалась.</p>
+      <pre><span class="c">// JS</span>
+<span class="k">await</span> <span class="f">invoke</span>(<span class="s">'mic-state'</span>, { on: <span class="k">true</span> });
+<span class="c">// Rust → { on: true, changed: true, changed_at_ms: 1730612345 }</span></pre>
+      <ul><li>Rust хранит состояние в <code>RwLock&lt;MicState&gt;</code> и сразу меняет иконку трея.</li>
+      <li>Идемпотентно: повторный <code>on: true</code> вернёт <code>changed: false</code>.</li></ul>`
+  },
+  'a-hotkey': {
+    title: 'hotkey/mic-toggle', tag: 'Rust → WebView',
+    html: `<p>Событие «пользователь нажал горячую клавишу». Решение принимает JS —
+      Rust не знает, есть ли трек и в звонке ли человек.</p>
+      <pre><span class="c">// JS</span>
+<span class="f">on</span>(<span class="s">EVENTS.HOTKEY_TOGGLE</span>, () =&gt; {
+  <span class="k">if</span> (!state.joined) <span class="k">return</span>;   <span class="c">// вне звонка — молчим</span>
+  state.<span class="f">toggleMute</span>?.();        <span class="c">// voice.js</span>
+});</pre>
+      <ul><li>То же событие шлёт пункт трея «Микрофон».</li>
+      <li>Дальше <code>voice.js</code> сам отправит <code>voice:mute-changed</code>, и трей обновится
+      по обычному пути — без спецкода.</li></ul>`
+  },
+  'a-notify': {
+    title: 'invoke("notify")', tag: 'WebView → Rust',
+    html: `<p>Запрос на системный тост. Rust санитизирует строки (управляющие символы,
+      длины 120/400) и вызывает нативный API.</p>
+      <pre><span class="k">await</span> <span class="f">invoke</span>(<span class="s">'notify'</span>, {
+  title: <span class="s">'Аня · #general'</span>,
+  body: <span class="s">'привет!'</span>,
+  room: <span class="s">'general'</span>,   <span class="c">// для клика</span>
+});</pre>
+      <ul><li>Linux: <code>on_close</code> срабатывает при клике → окно поднимается.</li>
+      <li>Нужен <code>.desktop</code>-файл, иначе тост будет без имени и иконки —
+      приложение создаёт его при старте.</li></ul>`
+  },
+  'a-lang': {
+    title: 'cookie botyaratalk_lang', tag: 'Rust → WebView',
+    html: `<p>Язык, выбранный в setup, не просто запоминается — он доезжает до веб-версии, и страница
+      приходит уже переведённой (сервер читает cookie в <code>app/i18n.py</code>).</p>
+      <pre><span class="c">// windows.rs</span>
+<span class="f">CookieBuilder</span>::<span class="f">new</span>(<span class="s">"botyaratalk_lang"</span>, lang)
+    .<span class="f">domain</span>(host)      <span class="c">// домен сервера, не tauri://localhost</span>
+    .<span class="f">path</span>(<span class="s">"/"</span>)
+    .<span class="f">secure</span>(<span class="k">true</span>)     <span class="c">// для https</span>
+    .<span class="f">build</span>();
+window.<span class="f">set_cookie</span>(cookie);</pre>
+      <ul><li>Cookie ставим <b>до</b> первой навигации — иначе сервер успеет отдать русскую страницу.</li>
+      <li>Ошибка установки не ломает запуск: без cookie веб выберет язык по <code>Accept-Language</code>.</li></ul>`
+  },
+  'a-room': {
+    title: 'notify/open-room', tag: 'Rust → WebView',
+    html: `<p>Клик по тосту: Rust поднимает окно и отправляет комнату, JS открывает её
+      привычным путём веб-версии.</p>
+      <pre><span class="f">on</span>(<span class="s">EVENTS.NOTIFY_OPEN_ROOM</span>, (room) =&gt; {
+  <span class="f">bus</span>.<span class="f">emit</span>(<span class="s">'notify:open-room'</span>, { room });
+});</pre>
+      <p>Событие <code>notify:open-room</code> уже слушает <code>main.js</code> —
+      поэтому клик по тосту работает ровно как клик по браузерному уведомлению.</p>`
+  },
+};
+
+const title = document.getElementById('d-title');
+const body = document.getElementById('d-body');
+
+function select(id) {
+  const item = DETAILS[id];
+  if (!item) return;
+  title.innerHTML = `${item.title} <span class="badge">${item.tag}</span>`;
+  body.innerHTML = item.html;
+  document.querySelectorAll('[data-id]').forEach((node) => {
+    node.setAttribute('aria-pressed', node.dataset.id === id ? 'true' : 'false');
+  });
+}
+
+document.querySelectorAll('[data-id]').forEach((node) => {
+  node.addEventListener('click', () => select(node.dataset.id));
+  node.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      select(node.dataset.id);
+    }
+  });
+});
+
+select('bridge');
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "name": "botyaratalk-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Tauri + Rust desktop client for the botyaratalk LAN messenger (remote URL UI)",
+  "comment": "npm нужен только для CLI Tauri. Фронтенд здесь не собирается: UI приходит с сервера, а JS-мост (src-tauri/bridge) — обычные ES-модули без зависимостей.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "cargo tauri dev",
+    "build": "cargo tauri build",
+    "check": "cargo check",
+    "test": "cargo test && node src-tauri/bridge/__tests__/bridge.test.mjs",
+    "test:bridge": "node src-tauri/bridge/__tests__/bridge.test.mjs",
+    "lint": "cargo clippy -- -D warnings",
+    "icons": "python3 scripts/make_icons.py"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.4"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
