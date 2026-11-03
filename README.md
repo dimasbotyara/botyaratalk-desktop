@@ -462,6 +462,7 @@ iconutil -c icns icon.iconset -o src-tauri/icons/icon.icns
 | Microphone/camera do not start | the server is served over `http://` instead of `https://`. `getUserMedia` needs a Secure Context. |
 | Screen sharing fails while the camera works | no `xdg-desktop-portal-*` package, or PipeWire is not running |
 | “The server does not respond (100 % packet loss)” | server not running, wrong port or a firewall. The setup screen names the cause: DNS / closed port / timeout. |
+| “Test” fails but “Connect” works | a host name that resolves to both IPv6 and IPv4 (`localhost`, `nas.local`) while the server listens on IPv4 only. The client tries **every** resolved address, so this no longer happens; if you see it, you are on an older build. |
 | Messenger opened in the wrong language | the language is chosen in setup and travels in the `botyaratalk_lang` cookie; change it there or in the messenger's own switch |
 | Hotkey does nothing | the combination is taken (see the `hotkey/error` event) or you are not in a voice channel |
 | Toast without an icon (Linux) | check `~/.local/share/applications/chat.botyaratalk.desktop`; restart the app |

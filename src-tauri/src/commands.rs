@@ -362,6 +362,9 @@ const PING_INTERVAL: Duration = Duration::from_millis(600);
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(1200);
 /// Чтение ответа на `GET /`.
 const IO_TIMEOUT: Duration = Duration::from_secs(3);
+/// Минимум на одну попку подключения при переборе адресов. Меньше — риск
+/// отвалиться по таймауту на медленной, но живой машине в LAN.
+const MIN_CONNECT_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Serialize)]
 pub struct SetupTest {
@@ -481,23 +484,17 @@ fn probe_server(server: &str) -> Result<SetupTest, AppError> {
         }
     };
 
-    let Some(addr) = addrs.first().copied() else {
+    if addrs.is_empty() {
         return Ok(failure(format!("адрес «{host}» не резолвится"), "dns"));
-    };
+    }
 
-    let stream = match TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) {
-        Ok(s) => s,
-        Err(e) => {
-            let reason = match e.kind() {
-                std::io::ErrorKind::ConnectionRefused => "refused",
-                std::io::ErrorKind::TimedOut => "timeout",
-                _ => "timeout",
-            };
-            return Ok(failure(
-                format!("порт {port} недоступен: {e}"),
-                reason,
-            ));
-        }
+    // Перебираем ВСЕ адреса, а не только первый: `localhost` на машине с IPv6
+    // резолвится в `::1` раньше, чем в `127.0.0.1`, и сервер, слушающий
+    // только IPv4 (`0.0.0.0:5000`), «не отвечал» на проверке, хотя подключение
+    // работало — WebView перебирает адреса сам. Это и был баг.
+    let stream = match connect_any(&addrs, CONNECT_TIMEOUT) {
+        Ok(stream) => stream,
+        Err(failed) => return Ok(failure(failed.detail, failed.reason)),
     };
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
@@ -532,8 +529,13 @@ fn probe_server(server: &str) -> Result<SetupTest, AppError> {
                 .danger_accept_invalid_hostnames(true)
                 .build()
                 .map_err(|e| AppError::System(format!("TLS-инициализация: {e}")))?;
-            let retry = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
-                .map_err(|e| AppError::System(e.to_string()))?;
+            let retry = match connect_any(&addrs, CONNECT_TIMEOUT) {
+                Ok(stream) => stream,
+                // Повторное подключение не удалось — это уже не про TLS,
+                // поэтому отдаём ту же понятную причину, что и выше,
+                // а не системную ошибку без подсказки.
+                Err(failed) => return Ok(failure(failed.detail, failed.reason)),
+            };
             return match relaxed.connect(&host, retry) {
                 Ok(mut tls) => {
                     let (status, detail) = http_probe(&mut tls, &host, port);
@@ -574,6 +576,62 @@ fn probe_server(server: &str) -> Result<SetupTest, AppError> {
 }
 
 // ----------------------------------------------------------------- утилиты
+
+/// Почему ни один адрес не согласился подключаться.
+#[derive(Debug)]
+struct ConnectFailure {
+    reason: &'static str,
+    detail: String,
+}
+
+/// Подключиться к первому адресу, который ответил.
+///
+/// Аналог того, что делает `curl` и браузеры («Happy Eyeballs»): пробуем
+/// адреса по очереди, пока какой-нибудь не согласится. Порядок — как его
+/// вернул резолвер.
+///
+/// Бюджет времени делится между адресами, но не меньше [`MIN_CONNECT_TIMEOUT`]
+/// на попытку: отказ по RST приходит мгновенно, так что перебор обычно ничего
+/// не стоит. `timeout` здесь — общий бюджет на все попытки, чтобы «двойной»
+/// стек (IPv6 + IPv4) не растягивал проверку вдвое.
+fn connect_any(
+    addrs: &[std::net::SocketAddr],
+    timeout: Duration,
+) -> Result<TcpStream, ConnectFailure> {
+    let per_addr = std::cmp::max(
+        timeout / addrs.len() as u32,
+        MIN_CONNECT_TIMEOUT.min(timeout),
+    );
+
+    // «Отказано» информативнее, чем «таймаут»: RST означает «на этом порту
+    // точно никого нет», а таймаут — «может, пакет потерялся». Если хотя бы
+    // один адрес отказал явно, показываем именно это.
+    let mut saw_refused = false;
+    let mut notes: Vec<String> = Vec::new();
+
+    for addr in addrs {
+        match TcpStream::connect_timeout(addr, per_addr) {
+            Ok(stream) => return Ok(stream),
+            Err(e) => {
+                let kind = match e.kind() {
+                    std::io::ErrorKind::ConnectionRefused => {
+                        saw_refused = true;
+                        "отказано"
+                    }
+                    std::io::ErrorKind::TimedOut => "таймаут",
+                    _ => "ошибка",
+                };
+                notes.push(format!("{addr} — {kind}"));
+                log::debug!("проба {addr}: {e}");
+            }
+        }
+    }
+
+    Err(ConnectFailure {
+        reason: if saw_refused { "refused" } else { "timeout" },
+        detail: format!("не удалось подключиться: {}", notes.join("; ")),
+    })
+}
 
 /// `GET /` — именно GET: часть маршрутов Flask не отвечает на HEAD,
 /// а нам нужен только код состояния.
@@ -650,5 +708,93 @@ mod tests {
         let result = probe_server("https://127.0.0.1:1").unwrap();
         assert!(!result.reachable);
         assert!(result.status.is_none());
+    }
+
+    // ------------------------------------------------------- перебор адресов
+
+    /// Поднимает слушателя и возвращает адрес.
+    fn listener() -> (std::net::TcpListener, std::net::SocketAddr) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let a = l.local_addr().unwrap();
+        (l, a)
+    }
+
+    /// ВОСПРОИЗВЕДЕНИЕ БАГА: `localhost` на IPv6-машине резолвится сначала в
+    /// `::1`, и сервер, слушающий только IPv4, «не находился». Со старым
+    /// `addrs.first()` эта проверка падала.
+    #[test]
+    fn connect_any_skips_dead_ipv6_and_finds_ipv4() {
+        let (_listener, v4) = listener();
+        // `::1` на порту, где никто не слушает, — ровно как localhost на
+        // машине с включённым IPv6.
+        let dead_v6: std::net::SocketAddr = match std::net::TcpListener::bind("[::1]:0") {
+            Ok(l) => {
+                let a = l.local_addr().unwrap();
+                drop(l); // порт освободили — теперь там connection refused
+                a
+            }
+            Err(_) => return, // нет IPv6 в системе — тест неприменим
+        };
+
+        let addrs = [dead_v6, v4];
+        let stream = connect_any(&addrs, Duration::from_secs(2))
+            .expect("должны были подключиться ко второму адресу");
+        assert!(
+            stream.peer_addr().unwrap().is_ipv4(),
+            "подключение должно было уйти на IPv4"
+        );
+    }
+
+    /// Первый живой адрес используется сразу, без похода в остальные.
+    #[test]
+    fn connect_any_uses_first_reachable() {
+        let (_l1, v4) = listener();
+        let (_l2, v4b) = listener();
+        let stream = connect_any(&[v4, v4b], Duration::from_secs(2)).unwrap();
+        assert_eq!(stream.peer_addr().unwrap(), v4);
+    }
+
+    /// Все адреса мертвы → понятная причина, а не паника.
+    #[test]
+    fn connect_any_reports_refused() {
+        let port = {
+            let (l, a) = listener();
+            drop(l);
+            a
+        };
+        let err = connect_any(&[port], Duration::from_millis(500))
+            .expect_err("подключиться некуда");
+        assert_eq!(err.reason, "refused", "отказ должен называться refused");
+        assert!(err.detail.contains("отказано") || err.detail.contains("таймаут"));
+    }
+
+    /// `localhost` целиком: проверяем, что проба реально находит сервер,
+    /// слушающий только IPv4 — то есть исходный баг не вернулся.
+    #[test]
+    fn probe_localhost_finds_ipv4_only_server() {
+        use std::io::Write;
+
+        let (listener, addr) = listener();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(3) {
+                let Ok(mut s) = stream else { continue };
+                let mut buf = [0u8; 512];
+                let _ = std::io::Read::read(&mut s, &mut buf);
+                let _ = s.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            }
+        });
+
+        let url = format!("http://localhost:{}", addr.port());
+        let result = probe_server(&url).expect("проба не должна падать");
+        assert!(
+            result.reachable,
+            "сервер на 127.0.0.1 должен находиться и через localhost; \
+             получено: reason={} detail={}",
+            result.reason, result.detail
+        );
+        assert_eq!(result.status, Some(200));
+        assert_eq!(result.reason, "ok");
     }
 }
