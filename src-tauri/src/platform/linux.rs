@@ -125,6 +125,42 @@ pub fn install_media_settings(window: &WebviewWindow) {
     }
 }
 
+/// JS-прогрев доступа к микрофону — запускается на странице после загрузки.
+///
+/// ## Зачем это нужно
+///
+/// В WebKitGTK `navigator.mediaDevices.enumerateDevices()` **до первого
+/// разрешённого `getUserMedia`** возвращает пустышки: устройства есть, но без
+/// имён и идентификаторов (`label: ""`, `deviceId: ""`), а устройств вывода
+/// (`audiooutput`) — ни одного. Проверено на WebKitGTK 2.54.2: до разрешения
+/// список пустой по сути, после — полноценный, с настоящими именами
+/// микрофонов. Chromium в той же ситуации отдаёт устройства сразу, поэтому
+/// веб-версия в браузере список показывает, а в клиенте — нет.
+///
+/// Разрешение у нас уже автоматическое (`on_permission_request` → Allow),
+/// но запрос должен кто-то сделать. Ждать первого входа в голосовой канал
+/// нельзя: пользователь сначала открывает настройки и смотрит список. Поэтому
+/// шелл делает это сам: тихо запрашивает аудио-дорожку, тут же её
+/// освобождает и рассылает `devicechange`, чтобы уже открытый UI
+/// перечитал список. Смотрите в логе: `медиа-прогрев`.
+pub const MEDIA_WARMUP_JS: &str = r#"
+(function () {
+  const media = navigator.mediaDevices;
+  if (!media || typeof media.getUserMedia !== 'function') return;
+  media.getUserMedia({ audio: true })
+    .then(function (stream) {
+      stream.getTracks().forEach(function (track) { track.stop(); });
+      // Список устройств мог уже отрисоваться пустым — даём странице
+      // шанс перечитать его стандартным путём (listener на `devicechange`).
+      try { media.dispatchEvent(new Event('devicechange')); } catch (_) {}
+      console.info('[botyaratalk] медиа-прогрев: устройства перечислены');
+    })
+    .catch(function (error) {
+      console.warn('[botyaratalk] медиа-прогрев не удался:', error);
+    });
+})();
+"#;
+
 /// Версия WebKitGTK, с которой слинкован бинарь.
 #[cfg(target_os = "linux")]
 pub fn webkit_version_string() -> String {

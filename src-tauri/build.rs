@@ -21,6 +21,8 @@ fn main() {
                 "setup_test",
                 "server_retry",
                 "webrtc_report",
+                "audio_inputs",
+                "set_default_audio_input",
             ]),
         ),
     )

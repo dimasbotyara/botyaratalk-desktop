@@ -44,7 +44,7 @@
       <h2 data-i18n="title">К какому серверу подключиться?</h2>
       <p class="lead" data-i18n-html="lead">
         Введите адрес, который botyaratalk напечатал при запуске
-        (например, <code>https://192.168.1.42:5000</code>).
+        (например, <code>https://192.168.1.42:14098</code>).
       </p>
 
       <div class="status" id="status" role="status" aria-live="polite">
@@ -77,7 +77,7 @@
               autocomplete="off"
               autocapitalize="off"
               spellcheck="false"
-              placeholder="192.168.1.42:5000"
+              placeholder="192.168.1.42:14098"
               aria-describedby="server-hint"
               required
             >
@@ -85,7 +85,7 @@
           </div>
         </label>
         <p class="hint" id="server-hint" data-i18n-html="hint.scheme">
-          Можно без схемы и порта — подставим <code>https://</code> и <code>:5000</code>.
+          Можно без схемы и порта — подставим <code>https://</code> и <code>:14098</code>.
         </p>
 
         <label class="checkbox">
@@ -110,7 +110,7 @@
       <details class="tips">
         <summary data-i18n="tips.summary">Не подключается?</summary>
         <ul id="tips-list">
-          <li data-i18n-html="tips.1">Сервер должен быть запущен командой <code>python run.py</code> и слушать порт 5000.</li>
+          <li data-i18n-html="tips.1">Сервер должен быть запущен командой <code>python run.py</code> и слушать порт 14098.</li>
           <li data-i18n="tips.2">Проверьте, что компьютер и сервер в одной сети и адрес из вывода консоли.</li>
           <li data-i18n="tips.3">Брандмауэр может блокировать порт — разрешите входящие для Python.</li>
           <li data-i18n="tips.4">Если адрес меняется, его можно поменять из трея: «Сменить сервер…».</li>

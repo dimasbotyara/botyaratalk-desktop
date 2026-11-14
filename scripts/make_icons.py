@@ -57,22 +57,38 @@ def _rounded_bubble(draw: ImageDraw.ImageDraw, s: int, fill) -> None:
     draw.ellipse((tip_x - tip_r, tip_y - tip_r, tip_x + tip_r, tip_y + tip_r), fill=fill)
 
 
-def _three_dots(draw: ImageDraw.ImageDraw, s: int, color) -> None:
+def _equalizer(draw: ImageDraw.ImageDraw, s: int, color) -> None:
+    """Три «столбика эквалайзера» внутри пузыря — голос в мессенджере.
+
+    Раньше внутри пузыря были точки («просто болтовня»); теперь голосовой
+    силуэт совпадает с новым favicon веб-версии.
+    """
     cy = s * 0.420
-    r = s * 0.038
-    for cx in (s * 0.345, s * 0.500, s * 0.655):
-        draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=color)
+    bw = s * 0.058
+    # (центр по x, высота столбика) — средний выше всех
+    bars = (
+        (s * 0.395, s * 0.130),
+        (s * 0.500, s * 0.260),
+        (s * 0.605, s * 0.195),
+    )
+    for cx, height in bars:
+        top = cy - height / 2
+        draw.rounded_rectangle(
+            (cx - bw / 2, top, cx + bw / 2, top + height),
+            radius=bw / 2,
+            fill=color,
+        )
 
 
 def app_icon(size: int) -> Image.Image:
-    """Основная иконка приложения: скруглённый квадрат + пузырь + точки."""
+    """Основная иконка приложения: скруглённый квадрат + пузырь + эквалайзер."""
     s = size * SS
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     # фон: скруглённый квадрат цвета mauve (как favicon у веба)
     d.rounded_rectangle((0, 0, s - 1, s - 1), radius=s * 0.235, fill=MAUVE)
     _rounded_bubble(d, s, BASE)
-    _three_dots(d, s, MAUVE)
+    _equalizer(d, s, MAUVE)
     return img.resize((size, size), Image.LANCZOS)
 
 
@@ -122,7 +138,7 @@ def setup_logo(size: int = 128) -> Image.Image:
     d = ImageDraw.Draw(img)
     d.rounded_rectangle((0, 0, s - 1, s - 1), radius=s * 0.235, fill=MAUVE)
     _rounded_bubble(d, s, BASE)
-    _three_dots(d, s, MAUVE)
+    _equalizer(d, s, MAUVE)
     return img.resize((size, size), Image.LANCZOS)
 
 

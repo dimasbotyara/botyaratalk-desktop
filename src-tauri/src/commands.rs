@@ -147,6 +147,115 @@ pub fn notify(
         .map_err(|e| AppError::System(format!("не удалось показать уведомление: {e}")))
 }
 
+// ----------------------------------------------------------- аудио-устройства
+
+/// Микрофон системы: техническое имя и человекочитаемая подпись.
+#[derive(Serialize)]
+pub struct AudioInput {
+    pub id: String,
+    pub label: String,
+}
+
+/// `audio_inputs()` — список микрофонов ОС.
+///
+/// Зачем: WebKitGTK часто не отдаёт рабочий `enumerateDevices()` — список
+/// пустой или без меток, и в настройках нельзя выбрать микрофон (баг был
+/// замечен на Linux). Достаём устройства из PulseAudio/PipeWire через
+/// `pactl`: он есть везде, где есть звук (PipeWire даёт pipewire-pulse).
+/// Если `pactl` не нашёлся — вернём пустой список, клиент откатится на
+/// `enumerateDevices`.
+#[tauri::command]
+pub fn audio_inputs() -> Result<Vec<AudioInput>, AppError> {
+    list_audio_inputs()
+}
+
+/// `set_default_audio_input({ id })` — сделать микрофон системным по умолчанию.
+///
+/// WebView без рабочих `enumerateDevices`/`deviceId` умеет захватывать
+/// «устройство по умолчанию», поэтому смена выбора в настройках сводится к
+/// смене системного источника — WebKitGTK подхватывает её на лету.
+#[tauri::command]
+pub fn set_default_audio_input(id: String) -> Result<(), AppError> {
+    set_default_input(&id)
+}
+
+#[cfg(target_os = "linux")]
+fn list_audio_inputs() -> Result<Vec<AudioInput>, AppError> {
+    use std::process::Command;
+
+    let output = Command::new("pactl")
+        .arg("list")
+        .arg("sources")
+        .output()
+        .map_err(|e| AppError::System(format!("pactl недоступен: {e}")))?;
+
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut inputs = Vec::new();
+    let mut current_name: Option<String> = None;
+
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        if let Some(name) = line.strip_prefix("Name:") {
+            current_name = Some(name.trim().to_string());
+        } else if let Some(description) = line.strip_prefix("Description:") {
+            if let Some(name) = current_name.take() {
+                // Мониторы (выход системы как источник) — не микрофоны
+                if name.contains(".monitor") {
+                    continue;
+                }
+                inputs.push(AudioInput {
+                    label: description.trim().to_string(),
+                    id: name,
+                });
+            }
+        }
+    }
+
+    Ok(inputs)
+}
+
+#[cfg(target_os = "linux")]
+fn set_default_input(id: &str) -> Result<(), AppError> {
+    // Имя источника — техническая строка PulseAudio; проверяем состав,
+    // чтобы в системный вызов не попало ничего неожиданного.
+    if id.is_empty()
+        || id.len() > 200
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    {
+        return Err(AppError::BadInput("некорректное имя устройства".into()));
+    }
+
+    use std::process::Command;
+
+    let output = Command::new("pactl")
+        .arg("set-default-source")
+        .arg(id)
+        .output()
+        .map_err(|e| AppError::System(format!("pactl недоступен: {e}")))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(AppError::System(format!(
+            "не удалось сделать «{id}» устройством по умолчанию: {stderr}"
+        )));
+    }
+    log::info!("микрофон по умолчанию: {id}");
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn list_audio_inputs() -> Result<Vec<AudioInput>, AppError> {
+    // Windows/macOS: список отдаёт сам WebView через enumerateDevices().
+    Ok(Vec::new())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn set_default_input(_id: &str) -> Result<(), AppError> {
+    Ok(())
+}
+
 // ------------------------------------------------------------ инфо и ссылки
 
 #[derive(Serialize)]
@@ -368,9 +477,9 @@ const PING_INTERVAL: Duration = Duration::from_millis(600);
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(1200);
 /// Чтение ответа на `GET /`.
 const IO_TIMEOUT: Duration = Duration::from_secs(3);
-/// Минимум на одну попку подключения при переборе адресов. Меньше — риск
-/// отвалиться по таймауту на медленной, но живой машине в LAN.
-const MIN_CONNECT_TIMEOUT: Duration = Duration::from_millis(250);
+    /// Минимум на одну попытку подключения при переборе адресов. Меньше — риск
+    /// отвалиться по таймауту на медленной, но живой машине в LAN.
+    const MIN_CONNECT_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Serialize)]
 pub struct SetupTest {
@@ -461,11 +570,14 @@ fn ping_server(server: &str) -> Result<SetupTest, AppError> {
 
     report.attempts = attempts;
     report.success = success;
-    report.packet_loss = Some(if attempts == 0 {
-        100
-    } else {
-        ((attempts - success) * 100 / attempts) as u8
-    });
+    // `attempts` начинается с 1, так что деления на ноль не бывает;
+    // `checked_*` вместо ручной проверки — требование clippy (1.99+).
+    report.packet_loss = Some(
+        (attempts - success)
+            .checked_mul(100)
+            .and_then(|percent| percent.checked_div(attempts.max(1)))
+            .unwrap_or(100) as u8,
+    );
     report.latency_ms = started.elapsed().as_millis();
     Ok(report)
 }

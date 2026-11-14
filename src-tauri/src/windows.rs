@@ -28,6 +28,8 @@ const REMOTE_PERMISSIONS: &[&str] = &[
     "allow-app-info",
     "allow-open-external",
     "allow-webrtc-report",
+    "allow-audio-inputs",
+    "allow-set-default-audio-input",
 ];
 
 // ------------------------------------------------------------ главное окно
@@ -248,7 +250,7 @@ pub fn open_setup_window(app: &AppHandle) -> Result<WebviewWindow, AppError> {
 /// же, что у файлов в `capabilities/`.
 ///
 /// Важно: `remote.urls` использует URLPattern, поэтому origin без пути
-/// (`https://192.168.1.42:5000`) покрывает все страницы сервера.
+/// (`https://192.168.1.42:14098`) покрывает все страницы сервера.
 pub fn grant_remote_capability(app: &AppHandle, server: &str) -> Result<(), AppError> {
     let mut capability = CapabilityBuilder::new("main-remote")
         // Выданный capability сам по себе не привязан к локальному origin'у;
@@ -289,6 +291,27 @@ fn platform_webview_tweaks<'a, R: tauri::Runtime, M: Manager<R>>(
             // На Windows/macOS это же право нужно WebView2/WKWebView.
             | PermissionKind::DisplayCapture => PermissionResponse::Allow,
             _ => PermissionResponse::Default,
+        }
+    });
+
+    // Linux: WebKitGTK показывает устройства (список микрофонов и т.п.)
+    // только после первого разрешённого `getUserMedia` — см. комментарий
+    // к `MEDIA_WARMUP_JS`. Разрешение у нас автоматическое, поэтому после
+    // загрузки страницы тихо делаем запрос от её имени.
+    #[cfg(target_os = "linux")]
+    let builder = builder.on_page_load(|webview, payload| {
+        use tauri::webview::PageLoadEvent;
+
+        // Прогрев нужен только реальным страницам сервера: `about:blank`,
+        // на котором окно ждёт применения настроек, не считаем.
+        if payload.event() != PageLoadEvent::Finished || payload.url().as_str() == "about:blank" {
+            return;
+        }
+        let js = crate::platform::MEDIA_WARMUP_JS;
+        if let Err(error) = webview.eval(js.to_string()) {
+            log::warn!("медиа-прогрев не запущен: {error}");
+        } else {
+            log::debug!("медиа-прогрев запущен на {}", payload.url());
         }
     });
 

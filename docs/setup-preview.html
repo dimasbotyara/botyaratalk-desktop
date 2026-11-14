@@ -546,7 +546,7 @@ html[data-lang="en"] .checkbox span {
       <h2 data-i18n="title">К какому серверу подключиться?</h2>
       <p class="lead" data-i18n-html="lead">
         Введите адрес, который botyaratalk напечатал при запуске
-        (например, <code>https://192.168.1.42:5000</code>).
+        (например, <code>https://192.168.1.42:14098</code>).
       </p>
 
       <div class="status" id="status" role="status" aria-live="polite">
@@ -579,7 +579,7 @@ html[data-lang="en"] .checkbox span {
               autocomplete="off"
               autocapitalize="off"
               spellcheck="false"
-              placeholder="192.168.1.42:5000"
+              placeholder="192.168.1.42:14098"
               aria-describedby="server-hint"
               required
             >
@@ -587,7 +587,7 @@ html[data-lang="en"] .checkbox span {
           </div>
         </label>
         <p class="hint" id="server-hint" data-i18n-html="hint.scheme">
-          Можно без схемы и порта — подставим <code>https://</code> и <code>:5000</code>.
+          Можно без схемы и порта — подставим <code>https://</code> и <code>:14098</code>.
         </p>
 
         <label class="checkbox">
@@ -612,7 +612,7 @@ html[data-lang="en"] .checkbox span {
       <details class="tips">
         <summary data-i18n="tips.summary">Не подключается?</summary>
         <ul id="tips-list">
-          <li data-i18n-html="tips.1">Сервер должен быть запущен командой <code>python run.py</code> и слушать порт 5000.</li>
+          <li data-i18n-html="tips.1">Сервер должен быть запущен командой <code>python run.py</code> и слушать порт 14098.</li>
           <li data-i18n="tips.2">Проверьте, что компьютер и сервер в одной сети и адрес из вывода консоли.</li>
           <li data-i18n="tips.3">Брандмауэр может блокировать порт — разрешите входящие для Python.</li>
           <li data-i18n="tips.4">Если адрес меняется, его можно поменять из трея: «Сменить сервер…».</li>
@@ -650,11 +650,11 @@ window.__TAURI_INTERNALS__ = {
             invalid_certificate: false, reason: 'ok' }
         : { reachable: false, packet_loss: 100, attempts: 3, success: 0, status: null,
             latency_ms: 5000, average_ms: null,
-            detail: 'порт 5000 недоступен: Connection timed out',
+            detail: 'порт 14098 недоступен: Connection timed out',
             invalid_certificate: false, reason: 'timeout' }), 5000));
     }
     if (command === 'setup_save' || command === 'server_retry') {
-      return Promise.resolve({ server: 'https://127.0.0.1:5000', lang: args.lang || 'ru', main_window_opened: true });
+      return Promise.resolve({ server: 'https://127.0.0.1:14098', lang: args.lang || 'ru', main_window_opened: true });
     }
     return Promise.resolve(null);
   },
@@ -690,13 +690,13 @@ const STRINGS = {
     title: 'К какому серверу подключиться?',
     lead:
       'Введите адрес, который botyaratalk напечатал при запуске ' +
-      '(например, <code>https://192.168.1.42:5000</code>).',
+      '(например, <code>https://192.168.1.42:14098</code>).',
     'field.server': 'Адрес сервера',
     'field.cert':
       'Разрешать самоподписанный сертификат. Нужно почти всегда: локальный сервер ' +
       'работает по HTTPS с сертификатом, который он выдал сам — без этого WebView ' +
       'не покажет страницу, а микрофон и камера не получат доступ.',
-    'hint.scheme': 'Можно без схемы и порта — подставим <code>https://</code> и <code>:5000</code>.',
+    'hint.scheme': 'Можно без схемы и порта — подставим <code>https://</code> и <code>:14098</code>.',
     'btn.test': 'Проверить',
     'btn.testing': 'Проверяю…',
     'btn.connect': 'Подключиться',
@@ -705,7 +705,7 @@ const STRINGS = {
     'btn.retrying': 'Пробую снова…',
     'btn.change': 'Другой сервер',
     'tips.summary': 'Не подключается?',
-    'tips.1': 'Сервер должен быть запущен командой <code>python run.py</code> и слушать порт 5000.',
+    'tips.1': 'Сервер должен быть запущен командой <code>python run.py</code> и слушать порт 14098.',
     'tips.2': 'Проверьте, что компьютер и сервер в одной сети и адрес из вывода консоли.',
     'tips.3': 'Брандмауэр может блокировать порт — разрешите входящие для Python.',
     'tips.4': 'Если адрес меняется, его можно поменять из трея: «Сменить сервер…».',
@@ -745,7 +745,7 @@ const STRINGS = {
     'err.hint.refused':
       'Запустите сервер командой python run.py и убедитесь, что он слушает именно этот порт.',
     'err.hint.timeout':
-      'Компьютер и сервер должны быть в одной сети. Брандмауэр часто блокирует 5000 — разрешите входящие.',
+      'Компьютер и сервер должны быть в одной сети. Брандмауэр часто блокирует 14098 — разрешите входящие.',
     'err.hint.tls':
       'Включите «Разрешать самоподписанный сертификат» или перезапустите сервер — он выдаст новый сертификат.',
     'err.hint.http':
@@ -761,13 +761,13 @@ const STRINGS = {
     title: 'Which server should we connect to?',
     lead:
       'Enter the address botyaratalk printed on startup ' +
-      '(for example <code>https://192.168.1.42:5000</code>).',
+      '(for example <code>https://192.168.1.42:14098</code>).',
     'field.server': 'Server address',
     'field.cert':
       'Allow a self-signed certificate. You almost always need this: the local server ' +
       'runs over HTTPS with a certificate it issued itself — without it the WebView ' +
       'will not show the page and the microphone and camera stay locked.',
-    'hint.scheme': 'Scheme and port are optional — we add <code>https://</code> and <code>:5000</code>.',
+    'hint.scheme': 'Scheme and port are optional — we add <code>https://</code> and <code>:14098</code>.',
     'btn.test': 'Test',
     'btn.testing': 'Testing…',
     'btn.connect': 'Connect',
@@ -776,7 +776,7 @@ const STRINGS = {
     'btn.retrying': 'Retrying…',
     'btn.change': 'Another server',
     'tips.summary': 'Cannot connect?',
-    'tips.1': 'The server must be running (<code>python run.py</code>) and listening on port 5000.',
+    'tips.1': 'The server must be running (<code>python run.py</code>) and listening on port 14098.',
     'tips.2': 'Make sure the computer and the server are on the same network and check the address in its console.',
     'tips.3': 'A firewall may block the port — allow incoming connections for Python.',
     'tips.4': 'You can change the address later from the tray: “Change server…”.',
@@ -813,7 +813,7 @@ const STRINGS = {
     'err.100': 'The server does not respond (100 % packet loss)',
     'err.hint.dns': 'Check the address: it should be a LAN IP (e.g. 192.168.1.42) or host name, not an external site.',
     'err.hint.refused': 'Start the server with python run.py and make sure it listens on this exact port.',
-    'err.hint.timeout': 'The computer and the server must share a network. Firewalls often block port 5000.',
+    'err.hint.timeout': 'The computer and the server must share a network. Firewalls often block port 14098.',
     'err.hint.tls': 'Enable “Allow a self-signed certificate”, or restart the server so it issues a new one.',
     'err.hint.http': 'Something else seems to answer on this address. Check the port and the address in the server console.',
   },
@@ -1014,7 +1014,7 @@ function previewNormalize(raw) {
     const withScheme = trimmed.includes('://') ? trimmed : `https://${trimmed}`;
     const url = new URL(withScheme);
     if (!['http:', 'https:'].includes(url.protocol)) return null;
-    const port = url.port || '5000';
+    const port = url.port || '14098';
     return `${url.protocol}//${url.hostname}:${port}`;
   } catch {
     return null;

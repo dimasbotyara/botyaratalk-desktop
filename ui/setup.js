@@ -27,7 +27,7 @@ const STRINGS = {
     title: 'К какому серверу подключиться?',
     lead:
       'Введите адрес, который botyaratalk напечатал при запуске ' +
-      '(например, <code>https://192.168.1.42:5000</code>).',
+      '(например, <code>https://192.168.1.42:14098</code>).',
     'field.server': 'Адрес сервера',
     'field.cert':
       'Разрешать самоподписанный сертификат. Нужно почти всегда: локальный сервер ' +
@@ -99,7 +99,7 @@ const STRINGS = {
     title: 'Which server should we connect to?',
     lead:
       'Enter the address botyaratalk printed on startup ' +
-      '(for example <code>https://192.168.1.42:5000</code>).',
+      '(for example <code>https://192.168.1.42:14098</code>).',
     'field.server': 'Server address',
     'field.cert':
       'Allow a self-signed certificate. You almost always need this: the local server ' +
@@ -508,7 +508,7 @@ async function check({ silent = false } = {}) {
 // Порт, который Rust подставит, если его нет в адресе. Настоящее значение
 // приходит из `setup_state` (`default_port`) — здесь только запасной вариант
 // на случай, если поле не пришло (старая версия ядра).
-const FALLBACK_PORT = 5000;
+const FALLBACK_PORT = 14098;
 
 function portOf(address) {
   const match = String(address || '').match(/:(\d{2,5})\b/);
@@ -546,7 +546,7 @@ function reportFailure(result) {
 
   // Порт, который реально проверялся, — самое частое место споткнуться:
   // на сервере поменяли порт, а в адресе он не указан, и клиент честно
-  // стучится в 5000. Показываем его явно, чтобы это было видно сразу.
+  // стучится в дефолтный. Показываем его явно, чтобы это было видно сразу.
   const checkedPort = result.port || portOf(state.lastAddress);
   const portPart = checkedPort ? { key: 'st.checkedPort', params: { port: checkedPort } } : null;
 

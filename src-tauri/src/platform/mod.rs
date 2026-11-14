@@ -18,8 +18,14 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{
     configure_graphics_from_env, install_media_settings, install_self_signed_tls_policy,
-    webkit_version_string,
+    webkit_version_string, MEDIA_WARMUP_JS,
 };
+
+/// Linux: см. `linux.rs` — WebKitGTK не показывает устройства, пока странице
+/// один раз не разрешили `getUserMedia`. Другие платформы в прогреве не
+/// нуждаются (там сработал бы настоящий системный диалог разрешения).
+#[cfg(not(target_os = "linux"))]
+pub const MEDIA_WARMUP_JS: &str = "";
 
 /// Дождаться, пока нативные настройки WebView применятся.
 ///

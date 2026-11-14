@@ -60,6 +60,8 @@ pub fn run() {
             commands::setup_test,
             commands::server_retry,
             commands::webrtc_report,
+            commands::audio_inputs,
+            commands::set_default_audio_input,
         ])
         .setup(|app| {
             setup(app.handle())?;

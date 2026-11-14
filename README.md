@@ -21,7 +21,7 @@ a LAN messenger with voice, video and screen sharing.
 ┌──────────────────────────── botyaratalk-desktop ────────────────────────────┐
 │  Rust (Tauri core)                          WebView (Remote URL)            │
 │  ┌────────────────────────┐                ┌──────────────────────────────┐ │
-│  │ config.json  ← app_config_dir            │ https://192.168.1.42:5000    │ │
+│  │ config.json  ← app_config_dir            │ https://192.168.1.42:14098    │ │
 │  │ tray (mic indicator)   │◄── mic-state ──│ voice.js  toggleMute()       │ │
 │  │ global hotkey          │─── hotkey ────►│ voice-bridge.js              │ │
 │  │ native notifications   │◄── notify ─────│ notifications.js             │ │
@@ -113,43 +113,47 @@ sudo dpkg -i botyaratalk_0.1.0_amd64.deb
 > The first `cargo tauri dev` on a slow machine can take 5–10 minutes: the whole
 > Tauri stack is compiled. Later builds take seconds.
 
-### Ports: why 5000, and what if yours is different
+### Ports: why 14098, and what if yours is different
 
 The client cannot guess which port your server listens on — the port comes from
-the address. Omit it and **5000** is used (`DEFAULT_PORT` in `config.rs`). It is
+the address. Omit it and **14098** is used (`DEFAULT_PORT` in `config.rs`). It is
 exactly the rule a browser applies to `https://`.
 
 | You type | The client connects to |
 |---|---|
-| `192.168.1.42` | `https://192.168.1.42:5000` |
-| `192.168.1.42:14098` | `https://192.168.1.42:14098` |
-| `http://localhost:14098` | `http://localhost:14098` |
+| `192.168.1.42` | `https://192.168.1.42:14098` |
+| `192.168.1.42:9000` | `https://192.168.1.42:9000` |
+| `http://localhost:8080` | `http://localhost:8080` |
 
-Moved the server to another port (say `14098`)? Just include it in the address.
+Moved the server to another port (say `9000`)? Just include it in the address.
 To make that obvious, a failed check now reports the port it actually probed.
 
-![Port omitted — 5000 was probed](docs/screenshots/setup-port-mismatch.png)
+![Port omitted — the default was probed](docs/screenshots/setup-port-mismatch.png)
 
 With the right port it is found immediately:
 
-![Custom port 14098](docs/screenshots/setup-port-custom.png)
+![Custom port](docs/screenshots/setup-port-custom.png)
+
+> **Upgrading from 0.1.0?** The old built-in default was **5000**. Configs from
+> older builds store `default_port: 5000` and/or an address ending in `:5000` —
+> that was the compiled default back then, not a conscious choice. On first
+> start the client migrates both to 14098 (logged as
+> `порт по умолчанию изменился`). A server that genuinely lives on 5000 is kept:
+> the migration only fires when `default_port` and the address port **disagree**.
+> Deliberately chosen ports (`:9000`) are always left alone.
 
 > **Want a different default port?** Do not touch the sources — set it in
 > `config.json` (`~/.config/chat.botyaratalk.desktop/config.json`):
 >
 > ```json
-> { "server": "https://localhost", "default_port": 14098 }
+> { "server": "https://localhost", "default_port": 8080 }
 > ```
 >
-> Addresses without a port (`192.168.1.42`, `localhost`) will then use 14098.
+> Addresses without a port (`192.168.1.42`, `localhost`) will then use 8080.
 > No rebuild required.
 >
-> ⚠️ **Easy trap:** if `server` already contains an explicit port
-> (`https://localhost:5000`), it wins — an explicit port always beats the
-> default. So you cannot get stuck: the client **migrates** the old default
-> port to the new one on startup (`https://localhost:5000` →
-> `https://localhost:14098`, logged as `порт по умолчанию изменился`).
-> Deliberately chosen ports (`:9000`) are left alone.
+> ⚠️ **Easy trap:** if `server` already contains an explicit port, it wins —
+> an explicit port always beats the default.
 
 ### What happens on first launch
 
@@ -175,11 +179,11 @@ With the right port it is found immediately:
 
 ```json
 {
-  "server": "https://192.168.1.42:5000",
+  "server": "https://192.168.1.42:14098",
   "allow_invalid_certificates": true,
   "shortcut": "Ctrl+Shift+M",
   "close_to_tray": true,
-  "default_port": 5000,
+  "default_port": 14098,
   "lang": "ru",
   "disable_dmabuf_renderer": true,
   "saved_at": 1730612345
@@ -187,12 +191,13 @@ With the right port it is found immediately:
 ```
 
 * `default_port` — the port appended to addresses that omit one. Defaults to
-  **5000**. Change it here if your server lives elsewhere — no rebuild needed.
-* The default port is **5000**. If you moved the server to another port (say
-  `14098`), **put it in the address explicitly**: `192.168.1.42:14098`. Without a
-  port the client uses 5000 — the same rule a browser applies to `https://`.
-  On failure the setup screen prints which port it actually probed:
-  “Checked port 5000”.
+  **14098**. Change it here if your server lives elsewhere — no rebuild needed.
+* The default port is **14098** (until 0.2.0 it was **5000** — old configs are
+  migrated automatically). If you moved the server to another port (say
+  `9000`), **put it in the address explicitly**: `192.168.1.42:9000`. Without a
+  port the client uses the default — the same rule a browser applies to
+  `https://`. On failure the setup screen prints which port it actually probed:
+  “Checked port …”.
 * `shortcut` — any Tauri accelerator (`Ctrl+Shift+M`, `Alt+Space`, `CmdOrCtrl+Shift+J`).
 * `lang` — `ru` or `en`. The value is written into the `botyaratalk_lang`
   cookie when the WebView opens, so the server serves the page already
@@ -282,13 +287,13 @@ has to provide three things, or media simply will not work:
 ### 1. Secure Context (required)
 
 `navigator.mediaDevices` only exists in a secure context: `https://`,
-`http://localhost` or `file://`. Loading `http://192.168.1.42:5000` in a WebView
+`http://localhost` or `file://`. Loading `http://192.168.1.42:14098` in a WebView
 gives you `mediaDevices === undefined` and “microphone unavailable” with no
 useful error.
 
 The server therefore runs over HTTPS with a self-signed certificate and the
 client teaches the WebView to trust it (see above). For local development,
-`http://localhost:5000` also counts as secure.
+`http://localhost:14098` also counts as secure.
 
 ### 2. WebView permissions (required)
 
@@ -326,6 +331,17 @@ sudo apt install xdg-desktop-portal-kde
 
 The system shows its own “what to share” portal dialog — that is expected
 behaviour, not a bug: the WebView does not draw its own window picker.
+
+### 4. Microphone list (Linux)
+
+WebKitGTK often returns an empty or unlabeled `enumerateDevices()`, so the web
+settings page cannot list microphones on its own. When that happens the client
+falls back to two IPC commands: `audio_inputs` (parses `pactl list sources`,
+which works with both PulseAudio and PipeWire) and `set_default_audio_input`
+(switches the system default source — WebKitGTK captures the default device,
+so the change applies on the fly). `pactl` comes with PulseAudio/PipeWire and is
+present on any desktop Linux with sound; without it the client just keeps the
+WebView list.
 
 > On Windows and macOS this is simpler: WebView2 (Chromium) and WKWebView
 > implement `getDisplayMedia` themselves.
@@ -508,7 +524,7 @@ iconutil -c icns icon.iconset -o src-tauri/icons/icon.icns
 | Microphone/camera do not start | the server is served over `http://` instead of `https://`. `getUserMedia` needs a Secure Context. |
 | Screen sharing fails while the camera works | no `xdg-desktop-portal-*` package, or PipeWire is not running |
 | “The server does not respond (100 % packet loss)” | server not running, wrong port or a firewall. The setup screen names the cause: DNS / closed port / timeout. |
-| “Server found, but the port is closed” although the server runs | you changed the port on the server but not in the address — the client probes 5000. Look at the “Checked port N” line and add the port: `192.168.1.42:14098`. |
+| “Server found, but the port is closed” although the server runs | you changed the port on the server but not in the address — the client probes the default (14098). Look at the “Checked port N” line and add the port: `192.168.1.42:14098`. |
 | “Test” fails but “Connect” works | a host name that resolves to both IPv6 and IPv4 (`localhost`, `nas.local`) while the server listens on IPv4 only. The client tries **every** resolved address, so this no longer happens; if you see it, you are on an older build. |
 | Messenger opened in the wrong language | the language is chosen in setup and travels in the `botyaratalk_lang` cookie; change it there or in the messenger's own switch |
 | Hotkey does nothing | the combination is taken (see the `hotkey/error` event) or you are not in a voice channel |

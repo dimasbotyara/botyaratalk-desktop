@@ -4,7 +4,7 @@
 //!
 //! ```json
 //! {
-//!   "server": "https://192.168.1.42:5000",
+//!   "server": "https://192.168.1.42:14098",
 //!   "allow_invalid_certificates": true,
 //!   "shortcut": "Ctrl+Shift+M",
 //!   "close_to_tray": true,
@@ -27,7 +27,21 @@ use url::Url;
 
 use crate::error::AppError;
 
-pub const DEFAULT_PORT: u16 = 5000;
+/// Порт по умолчанию: подставляется к адресам без порта.
+///
+/// История: до 0.2.0 дефолтом был `5000` — сервер переехал на `14098`
+/// (см. [`LEGACY_DEFAULT_PORT`] и миграцию в `ConfigStore::load`).
+pub const DEFAULT_PORT: u16 = 14098;
+
+/// Старый порт по умолчанию (сборки до 0.2.0).
+///
+/// Нужен только миграции: конфиги, записанные прошлыми сборками, хранят
+/// `default_port: 5000` и адрес вида `https://host:5000` — не потому, что
+/// пользователь так выбрал, а потому что это был вшитый дефолт. Значение
+/// из конфига сильнее константы, поэтому без миграции смена
+/// [`DEFAULT_PORT`] не действовала бы вообще (на этом и посыпались).
+/// Оба места переписываются на новый дефолт при первом запуске.
+pub const LEGACY_DEFAULT_PORT: u16 = 5000;
 
 /// Конфигурация приложения целиком (файл целиком).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -207,14 +221,36 @@ impl ConfigStore {
 
         match serde_json::from_str::<AppConfig>(&raw) {
             Ok(mut config) if !config.server.trim().is_empty() => {
-                // Если порт в адресе — это прежний порт по умолчанию, а
-                // `default_port` уже другой, адрес надо переписать.
+                // Порт из адреса (если указан) — решающий аргумент миграции:
+                // он говорит, куда пользователь реально ходит.
+                let server_port = url::Url::parse(&config.server)
+                    .ok()
+                    .and_then(|url| url.port());
+
+                // Ловушка №1: `default_port` в конфиге сильнее константы
+                // [`DEFAULT_PORT`], а записан он был не выбором пользователя,
+                // а прошлой сборкой (`AppConfig::new` всегда сохраняет
+                // значение на тот момент). Хранимый старый дефолт навсегда
+                // побеждал бы новый — сбрасываем его и сохраняем.
                 //
-                // Иначе получается ловушка: пользователь поменял порт на
-                // сервере на 14098, поставил `default_port: 14098`, а
-                // приложение продолжает ходить на 5000 — потому что в
-                // `server` этот порт вписан явно и «новый дефолт» его не
-                // перебивает. Ровно на это наступили.
+                // Исключение — адрес с явным легаси-портом: так выглядит
+                // осознанное «мой сервер остался на 5000», и такое право
+                // пользователя не оспариваем (см. `migrate_default_port`).
+                if config.default_port == Some(LEGACY_DEFAULT_PORT)
+                    && server_port != Some(LEGACY_DEFAULT_PORT)
+                {
+                    log::info!(
+                        "конфиг: default_port {} — старый дефолт, переношу на {DEFAULT_PORT}",
+                        config.default_port.unwrap()
+                    );
+                    config.default_port = None; // `port()` вернёт новый DEFAULT_PORT
+                    let _ = self.save(&config);
+                }
+
+                // Ловушка №2: порт в адресе — это ещё и прежний дефолт.
+                // `https://host:5000` в конфиге почти наверняка означает
+                // «когда-то подставилось само», а не «пользователь выбрал»:
+                // переносим на актуальный порт.
                 if let Some(migrated) = migrate_default_port(&config) {
                     log::info!("конфиг: порт по умолчанию изменился, адрес {server_before} → {migrated}", server_before = config.server);
                     config.server = migrated;
@@ -254,21 +290,21 @@ impl ConfigStore {
 ///
 /// Условие срабатывания — оба пункта:
 ///   1. в `server` порт указан **явно**;
-///   2. этот порт совпадает с [`DEFAULT_PORT`] (значением из сборки), а
-///      `default_port` из конфига уже другое.
+///   2. этот порт совпадает с [`LEGACY_DEFAULT_PORT`] — то есть когда-то он
+///      был вшитым дефолтом и подставился сам, а не был выбран вручную.
 ///
-/// Так «мой сервер на 14098» действительно переносит адрес, но адрес,
-/// который пользователь написал руками (`https://host:9000`), остаётся
-/// неприкосновенным.
+/// Так `https://host:5000` из старого конфига переезжает на актуальный порт,
+/// но адрес, который пользователь написал руками (`https://host:9000`),
+/// остаётся неприкосновенным.
 fn migrate_default_port(config: &AppConfig) -> Option<String> {
     let wanted = config.port();
-    if wanted == DEFAULT_PORT {
+    if wanted == LEGACY_DEFAULT_PORT {
         return None;
     }
 
     let url = url::Url::parse(&config.server).ok()?;
     let explicit = url.port()?; // порт не указан — подставится новый сам
-    if explicit != DEFAULT_PORT {
+    if explicit != LEGACY_DEFAULT_PORT {
         return None; // человек указал свой порт осознанно
     }
 
@@ -288,11 +324,11 @@ fn migrate_default_port(config: &AppConfig) -> Option<String> {
 ///
 /// | ввод                      | результат                     |
 /// |---------------------------|-------------------------------|
-/// | `192.168.1.42`            | `https://192.168.1.42:5000`   |
+/// | `192.168.1.42`            | `https://192.168.1.42:14098`  |
 /// | `192.168.1.42:8080`       | `https://192.168.1.42:8080`   |
-/// | `http://192.168.1.42`     | `http://192.168.1.42:5000`    |
-/// | `https://my-server.local` | `https://my-server.local:5000`|
-/// | `https://host/`           | `https://host:5000` (путь режем) |
+/// | `http://192.168.1.42`     | `http://192.168.1.42:14098`   |
+/// | `https://my-server.local` | `https://my-server.local:14098`|
+/// | `https://host/`           | `https://host:14098` (путь режем) |
 /// | `пример.рф`               | ошибка: только ASCII-хосты    |
 pub fn normalize_server(input: &str) -> Result<String, AppError> {
     normalize_server_with_port(input, DEFAULT_PORT)
@@ -362,7 +398,7 @@ mod tests {
     fn normalizes_bare_ip_with_default_port() {
         assert_eq!(
             normalize_server("192.168.1.42").unwrap(),
-            "https://192.168.1.42:5000"
+            "https://192.168.1.42:14098"
         );
     }
 
@@ -381,12 +417,12 @@ mod tests {
     #[test]
     fn strips_path_and_trailing_slash() {
         assert_eq!(
-            normalize_server("192.168.1.42:5000/").unwrap(),
-            "https://192.168.1.42:5000"
+            normalize_server("192.168.1.42:14098/").unwrap(),
+            "https://192.168.1.42:14098"
         );
         assert_eq!(
             normalize_server("https://host/app/chat?x=1").unwrap(),
-            "https://host:5000"
+            "https://host:14098"
         );
     }
 
@@ -411,7 +447,7 @@ mod tests {
         let store = ConfigStore::new(&dir);
         assert!(store.load().unwrap().is_none());
 
-        let server = normalize_server("127.0.0.1:5000").unwrap();
+        let server = normalize_server("127.0.0.1").unwrap();
         let config = AppConfig::new(server.clone());
         store.save(&config).unwrap();
 
@@ -419,7 +455,7 @@ mod tests {
         assert_eq!(loaded.server, server);
         assert_eq!(loaded.shortcut, "Ctrl+Shift+M");
         assert!(loaded.allow_invalid_certificates);
-        assert_eq!(loaded.app_url("").unwrap().as_str(), "https://127.0.0.1:5000/");
+        assert_eq!(loaded.app_url("").unwrap().as_str(), "https://127.0.0.1:14098/");
         // Порт и схема сохраняются, хвостовой слэш не задваивается.
         assert_eq!(loaded.host(), "127.0.0.1");
 
@@ -496,8 +532,8 @@ mod tests {
     #[test]
     fn bare_host_gets_default_port() {
         // Вот это и есть подвох: без порта подставляется константа.
-        assert_eq!(normalize_server("192.168.1.42").unwrap(), "https://192.168.1.42:5000");
-        assert_eq!(normalize_server("nas.local").unwrap(), "https://nas.local:5000");
+        assert_eq!(normalize_server("192.168.1.42").unwrap(), "https://192.168.1.42:14098");
+        assert_eq!(normalize_server("nas.local").unwrap(), "https://nas.local:14098");
     }
 
     // ------------------------------------------------ порт из конфига
@@ -571,10 +607,71 @@ mod tests {
             serde_json::from_str(r#"{"server":"https://localhost","default_port":14098}"#).unwrap();
         assert_eq!(migrate_default_port(&a), None);
 
-        // Дефолт не меняли — переносить нечего.
+        // Порт совпадает с актуальным дефолтом — переносить нечего.
         let b: AppConfig =
-            serde_json::from_str(r#"{"server":"https://localhost:5000"}"#).unwrap();
+            serde_json::from_str(r#"{"server":"https://localhost:14098"}"#).unwrap();
         assert_eq!(migrate_default_port(&b), None);
+    }
+
+    // ------------------------------------------------ миграция легаси-конфигов
+
+    #[test]
+    fn legacy_default_port_field_is_reset() {
+        // Конфиг от сборки до 0.2.0: `default_port: 5000` записан не выбором
+        // пользователя, а самой программой. Он сильнее новой константы, поэтому
+        // без сброса смена DEFAULT_PORT не действовала бы (ровно это и было).
+        let dir = std::env::temp_dir().join(format!("botyaratalk-legacy-port-{}", now_unix()));
+        fs::create_dir_all(&dir).unwrap();
+        let store = ConfigStore::new(&dir);
+        fs::write(
+            store.path(),
+            br#"{"server":"https://192.168.1.42:14098","default_port":5000}"#,
+        )
+        .unwrap();
+
+        let config = store.load().unwrap().unwrap();
+        assert_eq!(config.port(), DEFAULT_PORT);
+        assert_eq!(config.server, "https://192.168.1.42:14098", "адрес свой, не трогаем");
+
+        // Поле переписано, чтобы миграция не повторялась.
+        let raw = fs::read_to_string(store.path()).unwrap();
+        assert!(!raw.contains("5000"), "легаси-порт должен исчезнуть из файла: {raw}");
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn legacy_default_port_field_genuinely_set_to_legacy_stays() {
+        // Осознанный «мой сервер остался на 5000»: адрес с явным :5000 плюс
+        // `default_port: 5000` в конфиге. Миграция такое сочетание не трогает
+        // ни в поле, ни в адресе — иначе выбор пользователя невозможно
+        // было бы выразить вовсе.
+        let dir = std::env::temp_dir().join(format!("botyaratalk-legacy-keep-{}", now_unix()));
+        fs::create_dir_all(&dir).unwrap();
+        let store = ConfigStore::new(&dir);
+        fs::write(
+            store.path(),
+            br#"{"server":"https://nas.local:5000","default_port":5000}"#,
+        )
+        .unwrap();
+
+        let config = store.load().unwrap().unwrap();
+        assert_eq!(config.default_port, Some(LEGACY_DEFAULT_PORT));
+        assert_eq!(config.server, "https://nas.local:5000");
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn legacy_address_without_port_field_migrates() {
+        // Конфиг старой сборки, где пользователь уже переехал: поле
+        // `default_port` отсутствует (значит, действует новый DEFAULT_PORT),
+        // а адрес всё ещё с вшитым когда-то :5000 — переносим адрес.
+        let config: AppConfig =
+            serde_json::from_str(r#"{"server":"https://localhost:5000"}"#).unwrap();
+        assert_eq!(config.port(), DEFAULT_PORT);
+        assert_eq!(
+            migrate_default_port(&config).as_deref(),
+            Some("https://localhost:14098")
+        );
     }
 
     #[test]
