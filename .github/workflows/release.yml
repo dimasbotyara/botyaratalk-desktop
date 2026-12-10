@@ -10,15 +10,38 @@ permissions:
   contents: write
 
 jobs:
-  build-linux:
-    name: Linux build (deb + binary)
-    runs-on: ubuntu-22.04
+  build:
+    name: Build (${{ matrix.os_name }}-${{ matrix.arch }})
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            os_name: linux
+            arch: x86_64
+            bundles: deb
+          - platform: windows-latest
+            os_name: windows
+            arch: x86_64
+            bundles: nsis
+          - platform: macos-latest
+            os_name: macos
+            arch: aarch64
+            target: aarch64-apple-darwin
+            bundles: dmg
+          - platform: macos-latest
+            os_name: macos
+            arch: x86_64
+            target: x86_64-apple-darwin
+            bundles: dmg
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install Linux system dependencies
+        if: matrix.os_name == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -32,11 +55,14 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target || '' }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          key: ${{ matrix.os_name }}-${{ matrix.arch }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -47,10 +73,19 @@ jobs:
       - name: Install frontend/tooling dependencies
         run: npm ci
 
-      - name: Build .deb package
-        run: npx tauri build --bundles deb --ci
+      - name: Build Tauri bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARGS=(--bundles "${{ matrix.bundles }}" --ci)
+          if [[ -n "${{ matrix.target || '' }}" ]]; then
+            ARGS+=(--target "${{ matrix.target }}")
+          fi
+          npx tauri build "${ARGS[@]}"
 
       - name: Build standalone Linux binary (release)
+        if: matrix.os_name == 'linux'
+        shell: bash
         run: cargo build --release --manifest-path src-tauri/Cargo.toml
 
       - name: Prepare release artifacts
@@ -64,17 +99,28 @@ jobs:
 
           mkdir -p dist
 
-          # .deb (собран tauri bundler)
-          find src-tauri/target/release/bundle/deb -type f -name '*.deb' -exec cp -v {} dist/ \;
+          # Собранные tauri-бандлы (.deb / .exe / .msi / .dmg / .app.tar.gz и т.п.)
+          find src-tauri/target -type f -path '*/bundle/*' \( \
+            -name '*.deb' -o \
+            -name '*.AppImage' -o \
+            -name '*.rpm' -o \
+            -name '*.exe' -o \
+            -name '*.msi' -o \
+            -name '*.dmg' -o \
+            -name '*.app.tar.gz' -o \
+            -name '*.app.tar.gz.sig' \
+          \) -exec cp -v {} dist/ \;
 
-          # "Просто под Linux": сырой бинарь + минимальный набор файлов в tar.gz
-          PKG="botyaratalk-desktop-${VERSION}-linux-x86_64"
-          mkdir -p "dist/${PKG}"
-          cp -v src-tauri/target/release/botyaratalk-desktop "dist/${PKG}/"
-          cp -v README.md LICENSE "dist/${PKG}/"
-          install -Dm644 src-tauri/icons/128x128.png "dist/${PKG}/icons/128x128.png"
-          tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
-          rm -rf "dist/${PKG}"
+          # Linux: дополнительно "просто сборка" — сырой бинарь в tar.gz
+          if [[ "${{ matrix.os_name }}" == "linux" ]]; then
+            PKG="botyaratalk-desktop-${VERSION}-linux-${{ matrix.arch }}"
+            mkdir -p "dist/${PKG}"
+            cp -v src-tauri/target/release/botyaratalk-desktop "dist/${PKG}/"
+            cp -v README.md LICENSE "dist/${PKG}/"
+            install -Dm644 src-tauri/icons/128x128.png "dist/${PKG}/icons/128x128.png"
+            tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
+            rm -rf "dist/${PKG}"
+          fi
 
           echo "Artifacts:"
           ls -lh dist/
@@ -82,13 +128,13 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: linux-release-artifacts
+          name: release-${{ matrix.os_name }}-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
 
   publish-release:
     name: Publish GitHub Release
-    needs: build-linux
+    needs: build
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
 
@@ -99,8 +145,8 @@ jobs:
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
-          name: linux-release-artifacts
           path: dist
+          merge-multiple: true
 
       - name: Show artifacts
         run: ls -lh dist/

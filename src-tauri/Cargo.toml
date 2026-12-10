@@ -1,6 +1,6 @@
 [package]
 name = "botyaratalk-desktop"
-version = "0.2.0"
+version = "0.2.1"
 description = "Desktop client for botyaratalk — Tauri + Rust shell around the LAN web app"
 authors = ["botyaratalk"]
 edition = "2021"
