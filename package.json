@@ -1,6 +1,6 @@
 {
   "name": "botyaratalk-desktop",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "description": "Tauri + Rust desktop client for the botyaratalk LAN messenger (remote URL UI)",
