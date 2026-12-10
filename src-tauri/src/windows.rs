@@ -109,6 +109,7 @@ pub fn open_main_window(app: &AppHandle, server: &str, lang: &str) -> Result<(),
 /// Поэтому при ошибке загрузки открываем **локальный** экран настройки: он
 /// всегда доступен, показывает причину и текущий адрес, и из него можно
 /// исправить порт и переподключиться.
+#[cfg(target_os = "linux")]
 pub fn attach_load_failure_handler(window: &WebviewWindow, app: &AppHandle) {
     use webkit2gtk::WebViewExt;
 
@@ -150,6 +151,12 @@ pub fn attach_load_failure_handler(window: &WebviewWindow, app: &AppHandle) {
         });
     });
 }
+
+/// На Windows/macOS WebView2/WKWebView используют другой API для перехвата
+/// ошибок навигации. Пока оставляем нативную страницу ошибки WebView:
+/// пользователь может сменить сервер из трея/меню.
+#[cfg(not(target_os = "linux"))]
+pub fn attach_load_failure_handler(_window: &WebviewWindow, _app: &AppHandle) {}
 
 /// Всё, что нужно живому WebView: закрытие в трей, обход самоподписанного
 /// сертификата и включение медиастека.
