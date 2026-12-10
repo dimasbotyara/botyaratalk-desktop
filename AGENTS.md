@@ -109,7 +109,7 @@ python3 scripts/make_icons.py                     # пересобрать ик�
 `bridge.test.mjs` → все сценарии прошли; `node --check` всех JS-файлов → OK.
 Числа тестов в `docs/verification.md` обновлены вместе с кодом (32 Rust, 8 вызовов mic-state у моста).
 
-CI нет (`.github/` отсутствует). Ручная верификация задокументирована в `docs/verification.md`.
+CI: `.github/workflows/release.yml` — при пуше тега `v*` собирает Linux `.deb` и tar.gz с бинарём и публикует GitHub Release. Ручная верификация задокументирована в `docs/verification.md`.
 
 ## Деплой
 

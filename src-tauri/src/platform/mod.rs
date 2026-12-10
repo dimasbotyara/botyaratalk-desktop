@@ -88,33 +88,55 @@ pub fn linux_desktop_entry(app: &tauri::AppHandle) -> std::io::Result<()> {
     let apps_dir = data_home.join("applications");
     std::fs::create_dir_all(&apps_dir)?;
 
-    // Иконку берём из ресурсов бандла (tauri.conf.json → bundle.resources),
-    // а если запущены как `cargo run` — из исходников.
-    let icon_path = app
-        .path()
-        .resolve("icons/tray/mic-on.png", tauri::path::BaseDirectory::Resource)
-        .ok()
-        .filter(|path| path.exists())
-        .unwrap_or_else(|| {
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("icons/128x128.png")
-        });
+    // Иконку берём из ресурсов бандла (tauri.conf.json → bundle.resources).
+    // В dev-сборке ресурсов рядом может не быть — тогда берём исходники,
+    // но только в debug: в release вшивать абсолютный путь машины сборки
+    // нельзя (он «утечёт» в бинарь и не будет существовать у пользователя).
+    let icon = {
+        let bundled = app
+            .path()
+            .resolve("icons/tray/mic-on.png", tauri::path::BaseDirectory::Resource)
+            .ok()
+            .filter(|path| path.exists())
+            .map(|path| path.display().to_string());
+        match bundled {
+            Some(path) => path,
+            None => {
+                #[cfg(debug_assertions)]
+                {
+                    let dev = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                        .join("icons/128x128.png");
+                    if dev.exists() {
+                        dev.display().to_string()
+                    } else {
+                        "chat.botyaratalk.desktop".to_string()
+                    }
+                }
+                #[cfg(not(debug_assertions))]
+                {
+                    // Ресурс не найден: используем имя иконки (не путь), чтобы
+                    // .desktop не ссылался на несуществующий абсолютный путь.
+                    "chat.botyaratalk.desktop".to_string()
+                }
+            }
+        }
+    };
 
     let exec = std::env::current_exe()
         .map(|path| path.display().to_string())
-        .unwrap_or_else(|_| "botyaratalk".to_string());
+        .unwrap_or_else(|_| "botyaratalk-desktop".to_string());
 
     let entry = format!(
         "[Desktop Entry]\n\
          Type=Application\n\
          Name=botyaratalk\n\
-         Comment=LAN messenger\n\
+         Comment=LAN messenger client\n\
          Exec=\"{exec}\"\n\
          Icon={icon}\n\
          Terminal=false\n\
          StartupWMClass=botyaratalk\n\
-         Categories=Network;Chat;\n",
-        exec = exec,
-        icon = icon_path.display()
+         Categories=Network;Chat;InstantMessaging;\n\
+         Keywords=chat;messenger;lan;voice;\n"
     );
 
     let path = apps_dir.join("chat.botyaratalk.desktop");
